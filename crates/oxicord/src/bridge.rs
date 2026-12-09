@@ -9,9 +9,12 @@ use oxicord_api::{
     routes::{AllowedMentions, AutocompleteRequest, CommandRun, ComponentClick, IndexOutcome, MessagePage, ModalSubmit, ReplyTarget, SearchOutcome, SearchScope, SendMessage, Upload},
     super_props::SuperProperties,
 };
+use oxicord_client_core::lifecycle::{route, RoutedEvent};
 use oxicord_browser_login::{Capture, Identity, Outcome};
 use oxicord_media::Fetcher;
-use oxicord_gateway::{ConnectionState, GatewayConfig, GatewayEvent, GatewayHandle};
+use oxicord_gateway::{GatewayConfig, GatewayEvent, GatewayHandle};
+#[cfg(test)]
+use oxicord_gateway::ConnectionState;
 use oxicord_model::{SearchPage, Snowflake, User, gateway::DispatchEvent};
 use oxicord_ui::{AccountEvent, AccountRequest, AdminEvent, AdminRequest, Backend, Command, Event};
 
@@ -1543,59 +1546,6 @@ fn describe(err: &ApiError) -> String {
 fn forget_if_saved(token: &str) {
     if credentials::load().is_some_and(|saved| saved.token == token) {
         credentials::clear();
-    }
-}
-
-/// What to do with one gateway event while a login is still waiting on READY.
-#[derive(Debug, PartialEq)]
-struct Routed {
-    send: Vec<RoutedEvent>,
-    save_token: bool,
-    forget_token: bool,
-    stop: bool,
-}
-
-#[derive(Debug, PartialEq)]
-enum RoutedEvent {
-    Authenticated,
-    LoginFailed(String),
-    Forward,
-}
-
-/// The decision logic, separated from the channels so it can be tested.
-/// `waiting` is true until READY has been seen.
-fn route(waiting: bool, event: &GatewayEvent) -> Routed {
-    let plain = |send| Routed {
-        send,
-        save_token: false,
-        forget_token: false,
-        stop: false,
-    };
-
-    if !waiting {
-        return plain(vec![RoutedEvent::Forward]);
-    }
-
-    match event {
-        GatewayEvent::Dispatch(DispatchEvent::Ready(_)) => Routed {
-            send: vec![RoutedEvent::Authenticated, RoutedEvent::Forward],
-            save_token: true,
-            ..plain(vec![])
-        },
-        GatewayEvent::State(ConnectionState::AuthFailed) => Routed {
-            send: vec![RoutedEvent::LoginFailed(
-                "Discord rejected the token while signing in.".into(),
-            )],
-            forget_token: true,
-            stop: true,
-            ..plain(vec![])
-        },
-        GatewayEvent::State(ConnectionState::Closed(reason)) => Routed {
-            send: vec![RoutedEvent::LoginFailed(reason.clone())],
-            stop: true,
-            ..plain(vec![])
-        },
-        _ => plain(vec![RoutedEvent::Forward]),
     }
 }
 

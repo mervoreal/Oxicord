@@ -3,6 +3,7 @@
 pub mod account;
 pub mod admin;
 pub mod backend;
+pub mod lifecycle;
 mod settings;
 pub mod talk_key;
 

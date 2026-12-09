@@ -9,9 +9,10 @@ developed and validated. Nothing has reached feature parity yet.
 - `crates/oxicord`: existing desktop client and networking bridge.
 - `crates/oxicord-ui`: existing GPUI interface and substantial session logic.
 - `crates/oxicord-client-core`: shared command and event channels, local
-  settings, account and server-management state. The GPUI UI re-exports these
-  for compatibility; the core has no GPUI dependency. The channel types are
-  Rust-only and are not yet a serialized native IPC protocol.
+  settings, account and server-management state, and pure gateway login
+  lifecycle routing. The GPUI UI re-exports shared types for compatibility;
+  the core has no GPUI dependency. The channel types are Rust-only and are not
+  yet a serialized native IPC protocol.
 - `crates/oxicord-engine`: experimental UI-independent session and projection.
   Its live login and write paths are disabled after identity and concurrency
   issues were identified. Do not use it with real credentials.
@@ -45,6 +46,9 @@ The Linux prebuilt package does not provide the headless test renderer.
   passed offline. The three original admin tests now run in the core crate.
 - Command boundary extraction: 17 core tests and 164 GPUI UI tests passed
   offline; nine existing settings and key tests moved to the core crate.
+- Gateway lifecycle routing extraction: 20 core tests and 10 existing binary
+  bridge tests passed offline. Network and credential handling remain in the
+  existing binary, and native live login remains disabled.
 - Bridge behavior is fixture-only: snapshot, server selection, channel
   selection and shutdown. It is not a live session, message sender or
   production IPC protocol.

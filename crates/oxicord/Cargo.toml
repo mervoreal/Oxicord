@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 gpui-kit.workspace = true
+oxicord-client-core.workspace = true
 oxicord-ui.workspace = true
 oxicord-api.workspace = true
 oxicord-browser-login.workspace = true

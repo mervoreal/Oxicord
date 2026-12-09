@@ -6415,6 +6415,7 @@ dependencies = [
  "notify-rust",
  "oxicord-api",
  "oxicord-browser-login",
+ "oxicord-client-core",
  "oxicord-gateway",
  "oxicord-media",
  "oxicord-model",
