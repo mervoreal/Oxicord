@@ -44,7 +44,13 @@ try {
   await app.getByTestId("channel-11").click();
   await app.getByText("first offline fixture message").waitFor();
 
-  console.log("live window automation passed: Rust guild, channel, home, DM, date dividers, read-only UI");
+  if (process.env.OXICORD_BRIDGE === "host") {
+    await app.getByTestId("composer-input").fill("native simulated send");
+    await app.getByTestId("composer-send").click();
+    await app.getByText("native simulated send").waitFor();
+  }
+
+  console.log("live window automation passed: Rust guild, channel, home, DM, date dividers, composer send");
 } finally {
   await app?.close();
   await rm(dir, { recursive: true, force: true });

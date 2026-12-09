@@ -223,7 +223,7 @@ impl Host {
                 self.selected = Some(channel);
                 self.selected_guild = open.guild_id;
                 self.store.open_channel(channel);
-                if self.is_live() && self.store.timeline(channel).is_some_and(|t| t.messages().is_empty()) {
+                if self.live_enabled && self.is_live() && self.store.timeline(channel).is_some_and(|t| t.messages().is_empty()) {
                     self.request_history(channel, None);
                 }
                 self.touch();
@@ -278,16 +278,20 @@ impl Host {
                     },
                     None => None,
                 };
-                let _ = self.commands.try_send(Command::SendMessage {
-                    channel,
-                    guild: open.guild_id,
-                    content,
-                    reply_to,
-                    ping_reply: true,
-                    files: Vec::new(),
-                    stickers: Vec::new(),
-                    poll: None,
-                });
+                if self.live_enabled {
+                    let _ = self.commands.try_send(Command::SendMessage {
+                        channel,
+                        guild: open.guild_id,
+                        content,
+                        reply_to,
+                        ping_reply: true,
+                        files: Vec::new(),
+                        stickers: Vec::new(),
+                        poll: None,
+                    });
+                } else if let Some(message) = self.local_message(channel, content, reply_to) {
+                    self.store.apply(DispatchEvent::MessageCreate(Box::new(message)));
+                }
                 self.touch();
                 self.reply(id)
             }
@@ -297,6 +301,41 @@ impl Host {
 
     fn is_live(&self) -> bool {
         matches!(self.phase, Phase::Ready)
+    }
+
+    /// A local echo for fixture mode, with the same shape the gateway sends.
+    /// Nothing here is a network write.
+    fn local_message(
+        &self,
+        channel: Snowflake,
+        content: String,
+        reply_to: Option<Snowflake>,
+    ) -> Option<oxicord_model::Message> {
+        let me = self.store.me()?.clone();
+        let guild = self.store.channel(channel)?.guild_id;
+        let reference = reply_to.map(|message_id| {
+            serde_json::json!({
+                "message_id": message_id.to_string(),
+                "channel_id": channel.to_string(),
+                "guild_id": guild.map(|guild| guild.to_string()),
+            })
+        });
+        let value = serde_json::json!({
+            "id": Snowflake::nonce().to_string(),
+            "channel_id": channel.to_string(),
+            "guild_id": guild.map(|guild| guild.to_string()),
+            "author": {
+                "id": me.id.to_string(),
+                "username": me.username,
+                "global_name": me.global_name,
+                "avatar": me.avatar,
+                "bot": me.bot,
+            },
+            "content": content,
+            "timestamp": chrono::Utc::now().to_rfc3339(),
+            "message_reference": reference,
+        });
+        serde_json::from_value(value).ok()
     }
 
     fn request_history(&mut self, channel: Snowflake, before: Option<Snowflake>) {
@@ -576,6 +615,35 @@ mod tests {
         });
         assert!(!response.ok);
         assert_eq!(response.error.unwrap().code, "offline");
+    }
+
+    #[test]
+    fn a_fixture_send_is_an_honest_local_echo() {
+        let mut bridge = oxicord_native_bridge::Bridge::new();
+        bridge
+            .load_fixture_str(
+                r#"{"event":"READY","data":{"user":{"id":"1","username":"me"},"session_id":"s","guilds":[{"id":"100","properties":{"name":"G","owner_id":"1"},"roles":[{"id":"100","name":"@everyone","permissions":"3072"}],"channels":[{"id":"11","type":0,"name":"general"}]}]}}"#,
+            )
+            .unwrap();
+        let (tx, commands) = async_channel::unbounded();
+        let mut host = Host::from_fixture(tx, bridge.into_store());
+        let mut select = request("selectChannel");
+        select.channel_id = Some("11".into());
+        assert!(host.handle(select).ok);
+        assert!(commands.try_recv().is_err(), "fixture selection makes no network request");
+
+        let response = host.handle(Request {
+            id: Some(9),
+            command: "sendMessage".into(),
+            guild_id: None,
+            channel_id: None,
+            token: None,
+            content: Some("local echo".into()),
+            reply_to: None,
+        });
+        assert!(response.ok);
+        let selected = host.snapshot().selected.unwrap();
+        assert_eq!(selected.messages.last().unwrap().content, "local echo");
     }
 
     #[test]

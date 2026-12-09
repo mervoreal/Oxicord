@@ -631,6 +631,6 @@ export function createHostBridge(live = false): RustBridge {
     sidecar,
     args: live ? ["--live"] : ["--fixture", findFixture()],
     loadOlder: live,
-    sendMessages: live
+    sendMessages: true
   });
 }

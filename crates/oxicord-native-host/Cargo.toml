@@ -13,6 +13,7 @@ oxicord-native-bridge.workspace = true
 oxicord-session-executor.workspace = true
 oxicord-store.workspace = true
 async-channel.workspace = true
+chrono.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "sync"] }
