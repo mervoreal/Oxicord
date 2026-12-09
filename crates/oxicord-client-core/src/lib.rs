@@ -2,6 +2,11 @@
 
 pub mod account;
 pub mod admin;
+pub mod backend;
+mod settings;
+pub mod talk_key;
 
 pub use account::{AccountEvent, AccountRequest, AccountState, Load};
 pub use admin::{AdminEvent, AdminRequest, AdminState};
+pub use backend::{Backend, Command, Event, VoiceNotice};
+pub use settings::Settings;

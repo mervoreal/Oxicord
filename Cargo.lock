@@ -6462,8 +6462,11 @@ dependencies = [
 name = "oxicord-client-core"
 version = "0.1.0"
 dependencies = [
+ "async-channel",
+ "oxicord-gateway",
  "oxicord-model",
  "oxicord-settings",
+ "serde",
  "serde_json",
 ]
 

@@ -7,4 +7,7 @@ license.workspace = true
 [dependencies]
 oxicord-model.workspace = true
 oxicord-settings.workspace = true
+oxicord-gateway.workspace = true
+async-channel.workspace = true
+serde.workspace = true
 serde_json.workspace = true
