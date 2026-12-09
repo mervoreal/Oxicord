@@ -62,11 +62,13 @@ frontend-native/
   src/lib/bridge.ts            FixtureBridge for UI-only work
   src/lib/fixtures.ts          three guilds, two DMs, messages and members
   src/lib/format.ts            initials, clock, file size and status colour
+  src/lib/timeline.ts          local day separators and author-group rules
   src/components/              GuildRail, ChannelSidebar, ChatHeader,
                                MessageList, MessageRow, MemberList, Composer,
                                VoicePanel
   test/rust-bridge.test.ts     UI-to-Rust integration over the real sidecar
   test/bridge.test.ts          fixture-bridge regression tests
+  test/timeline.test.ts        pure local-day and author-grouping checks
   test/compile.ts              import/compile check, headless mount on macOS
                                and Windows
   test/automation.ts           live Rust window navigation check (Linux)
@@ -132,6 +134,10 @@ Results on this machine:
 - `bun run test:bridge`: passed. Covers the preserved in-memory fixture:
   initial state, guild navigation, channel navigation, unsubscribe, DM home,
   local send, blank send rejection and unknown channel rejection.
+- `bun run test:timeline`: pure local-day and author-grouping checks. Covers
+  local midnight, one separator per date, the seven-minute grouping window,
+  reply and system-message group breaks, invalid timestamps and the intro copy
+  used when history is partial or loading.
 - `bun run test:rust`: passed against the real sidecar. It waited for the
   initial auto-selection, checked the engine snapshot and messages, navigated
   to `#offtopic`, went to the DM home, opened Ada's DM, confirmed the read-only

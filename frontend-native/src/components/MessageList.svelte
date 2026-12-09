@@ -1,23 +1,16 @@
 <script lang="ts">
   import Scroller from "gpuix-svelte/components/Scroller.svelte";
   import { formatDate } from "../lib/format.ts";
+  import { buildTimeline, historyNotice, historyState } from "../lib/timeline.ts";
   import MessageRow from "./MessageRow.svelte";
-  import type { ChannelView, MessageView } from "../lib/types.ts";
+  import type { ChannelView } from "../lib/types.ts";
 
   let { channel }: { channel: ChannelView } = $props();
 
   const isDm = $derived(channel.guildId === null);
-  const firstTimestamp = $derived(channel.messages[0]?.timestamp ?? new Date().toISOString());
-
-  function grouped(messages: MessageView[], index: number): boolean {
-    if (index === 0) return false;
-    const previous = messages[index - 1];
-    const current = messages[index];
-    if (!previous || !current || previous.system || current.system) return false;
-    if (previous.author.id !== current.author.id) return false;
-    const delta = Date.parse(current.timestamp) - Date.parse(previous.timestamp);
-    return Number.isFinite(delta) && delta >= 0 && delta < 5 * 60 * 1000;
-  }
+  const history = $derived(historyState(channel));
+  const introSub = $derived(historyNotice(history, isDm));
+  const timeline = $derived(buildTimeline(channel.messages));
 </script>
 
 <div class="pane">
@@ -25,29 +18,35 @@
     <div class="intro">
       <div class="intro-icon">{isDm ? "@" : "#"}</div>
       <text class="intro-title">{isDm ? channel.name : `Welcome to #${channel.name}`}</text>
-      <text class="intro-sub">
-        {isDm
-          ? "This is the start of the fixture direct message."
-          : "This is the start of the fixture channel. Messages below are local data, not a gateway feed."}
-      </text>
+      <text class="intro-sub">{introSub}</text>
     </div>
 
-    {#if channel.messages.length > 0}
-      <div class="date-divider">
-        <div class="date-line"></div>
-        <text class="date-text">{formatDate(firstTimestamp)}</text>
-        <div class="date-line"></div>
-      </div>
-    {/if}
-
-    {#each channel.messages as message, index (message.id)}
-      <MessageRow {message} grouped={grouped(channel.messages, index)} />
+    {#each timeline as row (row.key)}
+      {#if row.kind === "divider"}
+        <div class="date-divider" testid={`day-divider-${row.day}`}>
+          <div class="date-line"></div>
+          <text class="date-text">{formatDate(row.timestamp)}</text>
+          <div class="date-line"></div>
+        </div>
+      {:else}
+        <MessageRow message={row.message} grouped={row.grouped} />
+      {/if}
     {/each}
 
     {#if channel.messages.length === 0}
       <div class="empty">
-        <text class="empty-title">No messages here yet</text>
-        <text class="empty-sub">This fixture channel is empty on purpose.</text>
+        {#if history === "loading"}
+          <text class="empty-title">Loading fixture messages</text>
+          <text class="empty-sub">
+            The page has not arrived yet, so this is not an empty {isDm ? "conversation" : "channel"}.
+          </text>
+        {:else if history === "partial"}
+          <text class="empty-title">No loaded messages</text>
+          <text class="empty-sub">Earlier fixture messages exist but are not loaded.</text>
+        {:else}
+          <text class="empty-title">No messages here yet</text>
+          <text class="empty-sub">This fixture {isDm ? "conversation" : "channel"} is empty on purpose.</text>
+        {/if}
       </div>
     {/if}
   </Scroller>
