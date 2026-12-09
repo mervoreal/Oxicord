@@ -6459,6 +6459,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxicord-client-core"
+version = "0.1.0"
+dependencies = [
+ "oxicord-model",
+ "oxicord-settings",
+ "serde_json",
+]
+
+[[package]]
 name = "oxicord-engine"
 version = "0.1.0"
 dependencies = [
@@ -6575,6 +6584,7 @@ dependencies = [
  "getrandom 0.3.4",
  "gpui-kit",
  "image",
+ "oxicord-client-core",
  "oxicord-gateway",
  "oxicord-markdown",
  "oxicord-media",

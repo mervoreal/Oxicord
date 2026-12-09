@@ -9,6 +9,7 @@ preview = []
 
 [dependencies]
 gpui-kit.workspace = true
+oxicord-client-core.workspace = true
 oxicord-model.workspace = true
 oxicord-settings.workspace = true
 oxicord-store.workspace = true

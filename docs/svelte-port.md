@@ -8,6 +8,8 @@ developed and validated. Nothing has reached feature parity yet.
 
 - `crates/oxicord`: existing desktop client and networking bridge.
 - `crates/oxicord-ui`: existing GPUI interface and substantial session logic.
+- `crates/oxicord-client-core`: shared account and server-management state,
+  re-exported by the GPUI UI for compatibility. It has no GPUI dependency.
 - `crates/oxicord-engine`: experimental UI-independent session and projection.
   Its live login and write paths are disabled after identity and concurrency
   issues were identified. Do not use it with real credentials.
@@ -37,6 +39,8 @@ The Linux prebuilt package does not provide the headless test renderer.
   machine on 2026-12-09.
 - `cargo test -p oxicord-engine --offline`: 19 tests passed after disabling
   the experimental live paths.
+- Account and admin state extraction: 6 core tests and 173 GPUI UI tests
+  passed offline. The three original admin tests now run in the core crate.
 - Bridge behavior is fixture-only: snapshot, server selection, channel
   selection and shutdown. It is not a live session, message sender or
   production IPC protocol.

@@ -1,0 +1,10 @@
+[package]
+name = "oxicord-client-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oxicord-model.workspace = true
+oxicord-settings.workspace = true
+serde_json.workspace = true
