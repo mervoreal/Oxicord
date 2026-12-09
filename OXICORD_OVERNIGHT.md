@@ -29,6 +29,12 @@ actions, no destructive Git operations.
   automation bounds query while the desktop was busy; the app itself launched.
   Treat the latest reply interaction as compile/typecheck verified but window
   verification pending.
+- Fixture host supports local edit, delete and reaction commands with store
+  updates and tests. They are not yet exposed as message actions in the UI.
+- A minimal gpuix-svelte probe window also timed out in the automation bounds
+  query, so the failure is an environment/renderer automation issue rather
+  than an Oxicord component. Native-window checks are blocked until the
+  desktop is less busy or the window is activated.
 
 ## Verification commands
 

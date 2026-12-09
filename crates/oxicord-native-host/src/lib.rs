@@ -33,6 +33,10 @@ pub struct Request {
     pub content: Option<String>,
     #[serde(default, rename = "replyTo")]
     pub reply_to: Option<String>,
+    #[serde(default, rename = "messageId")]
+    pub message_id: Option<String>,
+    #[serde(default)]
+    pub emoji: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -61,6 +65,10 @@ pub struct ProtocolError {
 pub enum Push {
     Snapshot { protocol: u8, revision: u64, snapshot: Snapshot },
     Notice { protocol: u8, message: String },
+}
+
+fn parse_id(value: Option<&str>) -> Option<Snowflake> {
+    value?.parse().ok()
 }
 
 pub struct Host {
@@ -243,6 +251,88 @@ impl Host {
                     return self.reply(id);
                 };
                 self.request_history(channel, Some(before));
+                self.touch();
+                self.reply(id)
+            }
+            "editMessage" => {
+                if !self.is_live() {
+                    return self.fail(id, "offline", "Editing needs a live session.");
+                }
+                let Some(channel) = self.selected else {
+                    return self.fail(id, "noChannel", "No channel is open.");
+                };
+                let Some(message) = parse_id(request.message_id.as_deref()) else {
+                    return self.fail(id, "invalidRequest", "editMessage needs a messageId.");
+                };
+                let Some(content) = request.content else {
+                    return self.fail(id, "missingField", "editMessage needs content.");
+                };
+                if self.live_enabled {
+                    let _ = self.commands.try_send(Command::EditMessage { channel, message, content });
+                } else if let Some(open) = self.store.channel(channel) {
+                    let value = serde_json::json!({
+                        "id": message.to_string(),
+                        "channel_id": channel.to_string(),
+                        "guild_id": open.guild_id.map(|guild| guild.to_string()),
+                        "content": content,
+                        "edited_timestamp": chrono::Utc::now().to_rfc3339(),
+                    });
+                    if let Ok(update) = serde_json::from_value(value) {
+                        self.store.apply(DispatchEvent::MessageUpdate(Box::new(update)));
+                    }
+                }
+                self.touch();
+                self.reply(id)
+            }
+            "deleteMessage" => {
+                if !self.is_live() {
+                    return self.fail(id, "offline", "Deletion needs a live session.");
+                }
+                let Some(channel) = self.selected else {
+                    return self.fail(id, "noChannel", "No channel is open.");
+                };
+                let Some(message) = parse_id(request.message_id.as_deref()) else {
+                    return self.fail(id, "invalidRequest", "deleteMessage needs a messageId.");
+                };
+                if self.live_enabled {
+                    let _ = self.commands.try_send(Command::DeleteMessage { channel, message });
+                } else {
+                    let delete = oxicord_model::gateway::MessageDelete {
+                        id: message,
+                        channel_id: channel,
+                        guild_id: self.store.channel(channel).and_then(|open| open.guild_id),
+                    };
+                    self.store.apply(DispatchEvent::MessageDelete(delete));
+                }
+                self.touch();
+                self.reply(id)
+            }
+            "react" => {
+                if !self.is_live() {
+                    return self.fail(id, "offline", "Reactions need a live session.");
+                }
+                let Some(channel) = self.selected else {
+                    return self.fail(id, "noChannel", "No channel is open.");
+                };
+                let Some(message) = parse_id(request.message_id.as_deref()) else {
+                    return self.fail(id, "invalidRequest", "react needs a messageId.");
+                };
+                let Some(name) = request.emoji else {
+                    return self.fail(id, "missingField", "react needs an emoji.");
+                };
+                let emoji = oxicord_model::Emoji { id: None, name: Some(name.clone()), animated: false };
+                if self.live_enabled {
+                    let _ = self.commands.try_send(Command::React { channel, message, emoji, add: true });
+                } else if let Some(user) = self.store.me().map(|user| user.id) {
+                    let event = oxicord_model::gateway::ReactionEvent {
+                        user_id: user,
+                        channel_id: channel,
+                        message_id: message,
+                        guild_id: self.store.channel(channel).and_then(|open| open.guild_id),
+                        emoji,
+                    };
+                    self.store.apply(DispatchEvent::ReactionAdd(event));
+                }
                 self.touch();
                 self.reply(id)
             }
@@ -446,6 +536,8 @@ mod tests {
             token: None,
             content: None,
             reply_to: None,
+            message_id: None,
+            emoji: None,
         }
     }
 
@@ -486,6 +578,8 @@ mod tests {
             token: Some("secret".into()),
             content: None,
             reply_to: None,
+            message_id: None,
+            emoji: None,
         });
         assert!(!response.ok);
         assert_eq!(response.error.unwrap().code, "liveDisabled");
@@ -503,6 +597,8 @@ mod tests {
             token: Some("fixture-token".into()),
             content: None,
             reply_to: None,
+            message_id: None,
+            emoji: None,
         });
         assert!(response.ok);
         assert!(matches!(commands.try_recv(), Ok(Command::Login(_))));
@@ -587,6 +683,8 @@ mod tests {
             token: None,
             content: Some("hello from the native host".into()),
             reply_to: Some("501".into()),
+            message_id: None,
+            emoji: None,
         });
         assert!(response.ok, "{:?}", response.error.map(|error| error.message));
         match commands.try_recv() {
@@ -612,9 +710,52 @@ mod tests {
             token: None,
             content: Some("hello".into()),
             reply_to: None,
+            message_id: None,
+            emoji: None,
         });
         assert!(!response.ok);
         assert_eq!(response.error.unwrap().code, "offline");
+    }
+
+    #[test]
+    fn fixture_edit_delete_and_reaction_update_the_local_store() {
+        let mut bridge = oxicord_native_bridge::Bridge::new();
+        bridge
+            .load_fixture_str(concat!(
+                r#"{"event":"READY","data":{"user":{"id":"1","username":"me"},"session_id":"s","guilds":[{"id":"100","properties":{"name":"G","owner_id":"1"},"roles":[{"id":"100","name":"@everyone","permissions":"3072"}],"channels":[{"id":"11","type":0,"name":"general"}]}]}}"#,
+                "\n",
+                r#"{"event":"HISTORY","data":{"channelId":"11","messages":[{"id":"501","channel_id":"11","guild_id":"100","author":{"id":"2","username":"ada"},"content":"before","timestamp":"2026-12-09T12:00:00+00:00"}]}}"#
+            ))
+            .unwrap();
+        let (tx, _commands) = async_channel::unbounded();
+        let mut host = Host::from_fixture(tx, bridge.into_store());
+        let mut select = request("selectChannel");
+        select.channel_id = Some("11".into());
+        assert!(host.handle(select).ok);
+
+        let edit = host.handle(Request {
+            id: Some(30), command: "editMessage".into(), guild_id: None, channel_id: None,
+            token: None, content: Some("after".into()), reply_to: None,
+            message_id: Some("501".into()), emoji: None,
+        });
+        assert!(edit.ok);
+        assert_eq!(host.snapshot().selected.unwrap().messages[0].content, "after");
+
+        let react = host.handle(Request {
+            id: Some(31), command: "react".into(), guild_id: None, channel_id: None,
+            token: None, content: None, reply_to: None,
+            message_id: Some("501".into()), emoji: Some("ok".into()),
+        });
+        assert!(react.ok);
+        assert_eq!(host.snapshot().selected.unwrap().messages[0].reactions[0].emoji, "ok");
+
+        let delete = host.handle(Request {
+            id: Some(32), command: "deleteMessage".into(), guild_id: None, channel_id: None,
+            token: None, content: None, reply_to: None,
+            message_id: Some("501".into()), emoji: None,
+        });
+        assert!(delete.ok);
+        assert!(host.snapshot().selected.unwrap().messages.is_empty());
     }
 
     #[test]
@@ -640,6 +781,8 @@ mod tests {
             token: None,
             content: Some("local echo".into()),
             reply_to: None,
+            message_id: None,
+            emoji: None,
         });
         assert!(response.ok);
         let selected = host.snapshot().selected.unwrap();
