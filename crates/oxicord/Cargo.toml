@@ -6,24 +6,11 @@ license.workspace = true
 
 [dependencies]
 gpui-kit.workspace = true
-oxicord-client-core.workspace = true
 oxicord-ui.workspace = true
-oxicord-api.workspace = true
-oxicord-browser-login.workspace = true
-oxicord-gateway.workspace = true
-oxicord-media.workspace = true
-oxicord-voice.workspace = true
-oxicord-model.workspace = true
-oxicord-settings.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "fs"] }
-async-channel.workspace = true
+oxicord-session-executor.workspace = true
 dirs.workspace = true
-notify-rust.workspace = true
-keyring.workspace = true
 # Compiles Discord's icons and font into the executable.
 rust-embed = "8"
-serde.workspace = true
-serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 

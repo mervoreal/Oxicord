@@ -1,0 +1,26 @@
+[package]
+name = "oxicord-session-executor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oxicord-client-core.workspace = true
+oxicord-api.workspace = true
+oxicord-browser-login.workspace = true
+oxicord-gateway.workspace = true
+oxicord-media.workspace = true
+oxicord-model.workspace = true
+oxicord-voice.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "fs"] }
+async-channel.workspace = true
+dirs.workspace = true
+notify-rust.workspace = true
+keyring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+
+# Reads the push to talk key while another program has the focus.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }

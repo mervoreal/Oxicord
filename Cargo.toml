@@ -50,6 +50,7 @@ oxicord-gateway = { path = "crates/oxicord-gateway" }
 oxicord-store = { path = "crates/oxicord-store" }
 oxicord-voice = { path = "crates/oxicord-voice" }
 oxicord-settings = { path = "crates/oxicord-settings" }
+oxicord-session-executor = { path = "crates/oxicord-session-executor" }
 
 oxicord-ui = { path = "crates/oxicord-ui" }
 

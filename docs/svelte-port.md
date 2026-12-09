@@ -6,7 +6,11 @@ developed and validated. Nothing has reached feature parity yet.
 
 ## Current components
 
-- `crates/oxicord`: existing desktop client and networking bridge.
+- `crates/oxicord`: existing desktop client using the shared executor.
+- `crates/oxicord-session-executor`: the existing network executor, voice
+  coordinator and credential handling, extracted without changing their
+  behavior. The native fixture bridge does not yet invoke it. Session
+  isolation and cancellation still need work before native live access.
 - `crates/oxicord-ui`: existing GPUI interface and substantial session logic.
 - `crates/oxicord-client-core`: shared command and event channels, local
   settings, account and server-management state, and pure gateway login
@@ -55,6 +59,8 @@ The Linux prebuilt package does not provide the headless test renderer.
 - The native frontend communicates with the offline Rust fixture sidecar.
   Bun integration and renderer compilation checks pass; Linux headless
   rendering is not available in the published native package.
+- The Wayland native-window automation passed against a Rust fixture with
+  messages on two local dates, checking both day separators and navigation.
 - No startup, memory, GPU or frame-time targets have been measured.
 
 ## Next steps

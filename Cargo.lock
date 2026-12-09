@@ -6408,24 +6408,11 @@ dependencies = [
 name = "oxicord"
 version = "0.1.0"
 dependencies = [
- "async-channel",
  "dirs 6.0.0",
  "gpui-kit",
- "keyring",
- "notify-rust",
- "oxicord-api",
- "oxicord-browser-login",
- "oxicord-client-core",
- "oxicord-gateway",
- "oxicord-media",
- "oxicord-model",
- "oxicord-settings",
+ "oxicord-session-executor",
  "oxicord-ui",
- "oxicord-voice",
  "rust-embed",
- "serde",
- "serde_json",
- "tokio",
  "tracing",
  "tracing-subscriber",
  "windows-sys 0.61.2",
@@ -6557,6 +6544,28 @@ dependencies = [
  "image",
  "oxicord-ui",
  "serde_json",
+]
+
+[[package]]
+name = "oxicord-session-executor"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "dirs 6.0.0",
+ "keyring",
+ "notify-rust",
+ "oxicord-api",
+ "oxicord-browser-login",
+ "oxicord-client-core",
+ "oxicord-gateway",
+ "oxicord-media",
+ "oxicord-model",
+ "oxicord-voice",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
