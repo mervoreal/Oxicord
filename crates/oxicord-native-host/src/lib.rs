@@ -1,0 +1,488 @@
+//! Serialized host around the existing session executor.
+//!
+//! The executor remains the only owner of networking, credentials, voice and
+//! gateway state. This crate translates its command and event values to JSON
+//! lines for the native frontend and applies gateway events to a `Store`.
+//!
+//! Live sign-in is refused unless the process is started with `--live`.
+
+use std::collections::HashSet;
+
+use async_channel::Sender;
+use oxicord_client_core::{Command, Event};
+use oxicord_engine::view::{self, Phase, Snapshot};
+use oxicord_gateway::GatewayEvent;
+use oxicord_model::{Snowflake, gateway::DispatchEvent};
+use oxicord_store::Store;
+use serde::{Deserialize, Serialize};
+
+pub const PROTOCOL: u8 = 1;
+
+#[derive(Debug, Deserialize)]
+pub struct Request {
+    #[serde(default)]
+    pub id: Option<u64>,
+    pub command: String,
+    #[serde(default, rename = "guildId")]
+    pub guild_id: Option<Option<String>>,
+    #[serde(default, rename = "channelId")]
+    pub channel_id: Option<String>,
+    #[serde(default)]
+    pub token: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Response {
+    pub id: Option<u64>,
+    pub protocol: u8,
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snapshot: Option<Snapshot>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<ProtocolError>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closing: Option<bool>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ProtocolError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "event", rename_all = "camelCase")]
+pub enum Push {
+    Snapshot { protocol: u8, revision: u64, snapshot: Snapshot },
+    Notice { protocol: u8, message: String },
+}
+
+pub struct Host {
+    store: Store,
+    selected: Option<Snowflake>,
+    selected_guild: Option<Snowflake>,
+    loading: HashSet<Snowflake>,
+    pending_history: HashSet<Snowflake>,
+    phase: Phase,
+    connection: String,
+    error: Option<String>,
+    live_enabled: bool,
+    commands: Sender<Command>,
+    revision: u64,
+    notice: Option<String>,
+}
+
+impl Host {
+    pub fn new(commands: Sender<Command>, live_enabled: bool) -> Self {
+        Self::from_store(commands, live_enabled, Store::new(), Phase::LoggedOut, "logged_out")
+    }
+
+    /// A host backed by an already loaded offline fixture.
+    pub fn from_fixture(commands: Sender<Command>, store: Store) -> Self {
+        Self::from_store(commands, false, store, Phase::Ready, "fixture")
+    }
+
+    fn from_store(
+        commands: Sender<Command>,
+        live_enabled: bool,
+        store: Store,
+        phase: Phase,
+        connection: &str,
+    ) -> Self {
+        Self {
+            store,
+            selected: None,
+            selected_guild: None,
+            loading: HashSet::new(),
+            pending_history: HashSet::new(),
+            phase,
+            connection: connection.into(),
+            error: None,
+            live_enabled,
+            commands,
+            revision: 1,
+            notice: None,
+        }
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        view::snapshot(
+            &self.store,
+            self.phase,
+            self.connection.clone(),
+            self.error.clone(),
+            self.selected,
+            self.selected_guild,
+            &self.loading,
+        )
+    }
+
+    pub fn take_notice(&mut self) -> Option<String> {
+        self.notice.take()
+    }
+
+    fn touch(&mut self) {
+        self.revision = self.revision.saturating_add(1);
+    }
+
+    fn reply(&mut self, id: Option<u64>) -> Response {
+        Response {
+            id,
+            protocol: PROTOCOL,
+            ok: true,
+            snapshot: Some(self.snapshot()),
+            revision: Some(self.revision),
+            error: None,
+            closing: None,
+        }
+    }
+
+    fn fail(&self, id: Option<u64>, code: &'static str, message: impl Into<String>) -> Response {
+        Response {
+            id,
+            protocol: PROTOCOL,
+            ok: false,
+            snapshot: None,
+            revision: Some(self.revision),
+            error: Some(ProtocolError { code, message: message.into() }),
+            closing: None,
+        }
+    }
+
+    pub fn handle(&mut self, request: Request) -> Response {
+        let id = request.id;
+        match request.command.as_str() {
+            "snapshot" => self.reply(id),
+            "quit" => {
+                self.touch();
+                let mut response = self.reply(id);
+                response.closing = Some(true);
+                response
+            }
+            "login" => {
+                if !self.live_enabled {
+                    return self.fail(id, "liveDisabled", "Live sign-in is not enabled for this host.");
+                }
+                let Some(token) = request.token.filter(|token| !token.trim().is_empty()) else {
+                    return self.fail(id, "missingField", "login needs a token.");
+                };
+                self.reset();
+                self.phase = Phase::Connecting;
+                self.connection = "connecting".into();
+                self.error = None;
+                let _ = self.commands.try_send(Command::Login(token));
+                self.touch();
+                self.reply(id)
+            }
+            "logout" => {
+                self.reset();
+                let _ = self.commands.try_send(Command::Logout);
+                self.touch();
+                self.reply(id)
+            }
+            "selectGuild" => {
+                let guild = match request.guild_id {
+                    Some(Some(value)) => match value.parse::<Snowflake>() {
+                        Ok(id) => Some(id),
+                        Err(_) => return self.fail(id, "invalidRequest", "guildId is not a snowflake."),
+                    },
+                    Some(None) => None,
+                    None => None,
+                };
+                if guild.is_some_and(|id| self.store.guild(id).is_none()) {
+                    return self.fail(id, "unknownGuild", "That server is not in this session.");
+                }
+                self.selected_guild = guild;
+                self.selected = None;
+                self.touch();
+                self.reply(id)
+            }
+            "selectChannel" => {
+                let Some(value) = request.channel_id else {
+                    return self.fail(id, "missingField", "selectChannel needs a channelId.");
+                };
+                let Ok(channel) = value.parse::<Snowflake>() else {
+                    return self.fail(id, "invalidRequest", "channelId is not a snowflake.");
+                };
+                let Some(open) = self.store.channel(channel) else {
+                    return self.fail(id, "unknownChannel", "That channel is not in this session.");
+                };
+                if !open.kind.has_messages() {
+                    return self.fail(id, "unsupportedChannel", "That channel has no message timeline.");
+                }
+                self.selected = Some(channel);
+                self.selected_guild = open.guild_id;
+                self.store.open_channel(channel);
+                if self.is_live() && self.store.timeline(channel).is_some_and(|t| t.messages().is_empty()) {
+                    self.request_history(channel, None);
+                }
+                self.touch();
+                self.reply(id)
+            }
+            "loadOlder" => {
+                if !self.is_live() {
+                    return self.fail(id, "offline", "History paging needs a live session.");
+                }
+                let Some(channel) = self.selected else {
+                    return self.fail(id, "noChannel", "No channel is open.");
+                };
+                if self.loading.contains(&channel) {
+                    return self.fail(id, "busy", "A history page is already loading.");
+                }
+                let Some(before) = self.store.timeline(channel).and_then(|t| t.oldest_id()) else {
+                    return self.reply(id);
+                };
+                self.request_history(channel, Some(before));
+                self.touch();
+                self.reply(id)
+            }
+            other => self.fail(id, "unknownCommand", format!("Unknown command {other:?}.")),
+        }
+    }
+
+    fn is_live(&self) -> bool {
+        matches!(self.phase, Phase::Ready)
+    }
+
+    fn request_history(&mut self, channel: Snowflake, before: Option<Snowflake>) {
+        self.loading.insert(channel);
+        self.pending_history.insert(channel);
+        let _ = self.commands.try_send(Command::LoadHistory { channel, before });
+    }
+
+    fn reset(&mut self) {
+        self.store = Store::new();
+        self.selected = None;
+        self.selected_guild = None;
+        self.loading.clear();
+        self.pending_history.clear();
+        self.phase = Phase::LoggedOut;
+        self.connection = "logged_out".into();
+        self.error = None;
+    }
+
+    /// Applies one executor event. Returns true when the visible state changed.
+    pub fn apply_event(&mut self, event: Event) -> bool {
+        match event {
+            Event::Authenticated(_user) => {
+                self.store = Store::new();
+                self.selected = None;
+                self.selected_guild = None;
+                self.loading.clear();
+                self.pending_history.clear();
+                self.phase = Phase::Ready;
+                self.connection = "connected".into();
+                self.error = None;
+            }
+            Event::LoginFailed(message) => {
+                self.reset();
+                self.phase = Phase::Failed;
+                self.connection = "closed".into();
+                self.error = Some(message);
+            }
+            Event::LoggedOut => {
+                self.reset();
+            }
+            Event::Gateway(event) => {
+                if matches!(self.phase, Phase::LoggedOut) {
+                    return false;
+                }
+                match event {
+                    GatewayEvent::State(state) => {
+                        self.connection = match state {
+                            oxicord_gateway::ConnectionState::Connecting => "connecting",
+                            oxicord_gateway::ConnectionState::Connected => "connected",
+                            oxicord_gateway::ConnectionState::Reconnecting { .. } => "reconnecting",
+                            oxicord_gateway::ConnectionState::AuthFailed => "closed",
+                            oxicord_gateway::ConnectionState::Closed(_) => "closed",
+                        }
+                        .into();
+                    }
+                    GatewayEvent::Dispatch(dispatch) => {
+                        self.apply_dispatch(dispatch);
+                    }
+                }
+            }
+            Event::History { channel, result, requested } => {
+                if !self.pending_history.remove(&channel) {
+                    return false;
+                }
+                self.loading.remove(&channel);
+                match result {
+                    Ok(messages) => {
+                        self.store.set_history(channel, messages, requested);
+                    }
+                    Err(message) => {
+                        self.notice = Some(format!("Could not load this channel: {message}"));
+                    }
+                }
+            }
+            Event::Notice(message) => self.notice = Some(message),
+            _ => return false,
+        }
+        self.touch();
+        true
+    }
+
+    fn apply_dispatch(&mut self, dispatch: DispatchEvent) {
+        self.store.apply(dispatch);
+    }
+}
+
+/// Classifies a channel as having a message timeline. Kept small so tests can
+/// exercise selection without a socket.
+pub fn is_live_channel(kind: oxicord_model::ChannelType) -> bool {
+    kind.has_messages()
+}
+
+#[cfg(test)]
+mod tests {
+    use async_channel::Receiver;
+    use oxicord_model::{User, gateway::DispatchEvent};
+    use serde_json::json;
+
+    use super::*;
+
+    fn request(command: &str) -> Request {
+        Request { id: Some(1), command: command.into(), guild_id: None, channel_id: None, token: None }
+    }
+
+    fn ready() -> DispatchEvent {
+        DispatchEvent::parse(
+            "READY",
+            json!({
+                "user": { "id": "1", "username": "me" },
+                "session_id": "s",
+                "guilds": [{
+                    "id": "100",
+                    "properties": { "name": "Home", "owner_id": "1" },
+                    "roles": [{ "id": "100", "name": "@everyone", "permissions": "3072" }],
+                    "channels": [
+                        { "id": "10", "type": 4, "name": "Text" },
+                        { "id": "11", "type": 0, "name": "general", "parent_id": "10" }
+                    ]
+                }]
+            }),
+        )
+        .unwrap()
+    }
+
+    fn live_host() -> (Host, Receiver<Command>) {
+        let (tx, rx) = async_channel::unbounded();
+        (Host::new(tx, true), rx)
+    }
+
+    #[test]
+    fn live_login_is_refused_without_the_flag() {
+        let (tx, rx) = async_channel::unbounded();
+        let mut host = Host::new(tx, false);
+        let response = host.handle(Request {
+            id: Some(4),
+            command: "login".into(),
+            guild_id: None,
+            channel_id: None,
+            token: Some("secret".into()),
+        });
+        assert!(!response.ok);
+        assert_eq!(response.error.unwrap().code, "liveDisabled");
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn login_and_ready_establish_the_guild_list() {
+        let (mut host, commands) = live_host();
+        let response = host.handle(Request {
+            id: Some(1),
+            command: "login".into(),
+            guild_id: None,
+            channel_id: None,
+            token: Some("fixture-token".into()),
+        });
+        assert!(response.ok);
+        assert!(matches!(commands.try_recv(), Ok(Command::Login(_))));
+        assert_eq!(host.snapshot().status, "connecting");
+
+        let user: User = serde_json::from_value(json!({ "id": "1", "username": "me" })).unwrap();
+        assert!(host.apply_event(Event::Authenticated(user)));
+        assert!(host.apply_event(Event::Gateway(GatewayEvent::Dispatch(ready()))));
+        let snapshot = host.snapshot();
+        assert_eq!(snapshot.status, "ready");
+        assert_eq!(snapshot.guilds[0].name, "Home");
+    }
+
+    #[test]
+    fn selecting_a_channel_requests_history_and_draws_it() {
+        let (mut host, commands) = live_host();
+        let user: User = serde_json::from_value(json!({ "id": "1", "username": "me" })).unwrap();
+        host.apply_event(Event::Authenticated(user));
+        host.apply_event(Event::Gateway(GatewayEvent::Dispatch(ready())));
+
+        let mut select = request("selectChannel");
+        select.channel_id = Some("11".into());
+        assert!(host.handle(select).ok);
+        assert!(matches!(commands.try_recv(), Ok(Command::LoadHistory { before: None, .. })));
+
+        let message = serde_json::from_value(json!({
+            "id": "501", "channel_id": "11", "guild_id": "100",
+            "author": { "id": "2", "username": "ada" },
+            "content": "hello", "timestamp": "2026-12-09T12:00:00+00:00"
+        })).unwrap();
+        assert!(host.apply_event(Event::History {
+            channel: Snowflake(11),
+            result: Ok(vec![message]),
+            requested: 50,
+        }));
+        let snapshot = host.snapshot();
+        assert_eq!(snapshot.selected.unwrap().messages[0].content, "hello");
+    }
+
+    #[test]
+    fn logout_clears_state_and_ignores_a_late_history_page() {
+        let (mut host, _commands) = live_host();
+        let user: User = serde_json::from_value(json!({ "id": "1", "username": "me" })).unwrap();
+        host.apply_event(Event::Authenticated(user));
+        host.apply_event(Event::Gateway(GatewayEvent::Dispatch(ready())));
+        let mut select = request("selectChannel");
+        select.channel_id = Some("11".into());
+        host.handle(select);
+
+        assert!(host.handle(request("logout")).ok);
+        assert_eq!(host.snapshot().status, "logged_out");
+
+        let message = serde_json::from_value(json!({
+            "id": "501", "channel_id": "11", "guild_id": "100",
+            "author": { "id": "2", "username": "ada" },
+            "content": "late", "timestamp": "2026-12-09T12:00:00+00:00"
+        })).unwrap();
+        assert!(!host.apply_event(Event::History {
+            channel: Snowflake(11),
+            result: Ok(vec![message]),
+            requested: 50,
+        }));
+        assert!(host.snapshot().selected.is_none());
+    }
+
+    #[test]
+    fn reconnect_state_is_visible_and_categories_are_not_selectable() {
+        let (mut host, _commands) = live_host();
+        let user: User = serde_json::from_value(json!({ "id": "1", "username": "me" })).unwrap();
+        host.apply_event(Event::Authenticated(user));
+        host.apply_event(Event::Gateway(GatewayEvent::Dispatch(ready())));
+        host.apply_event(Event::Gateway(GatewayEvent::State(
+            oxicord_gateway::ConnectionState::Reconnecting { attempt: 1 },
+        )));
+        assert_eq!(host.snapshot().connection, "reconnecting");
+
+        let mut select = request("selectChannel");
+        select.channel_id = Some("10".into());
+        let response = host.handle(select);
+        assert!(!response.ok);
+        assert_eq!(response.error.unwrap().code, "unsupportedChannel");
+    }
+}

@@ -23,6 +23,13 @@ developed and validated. Nothing has reached feature parity yet.
 - `crates/oxicord-native-bridge`: offline JSON Lines fixture bridge. It uses
   the existing Rust store and engine's pure projection; it does not construct
   the experimental live engine or connect to Discord.
+- `crates/oxicord-session-executor`: the existing network executor, voice
+  coordinator and credential handling. A login generation stops an older
+  login or logout from saving credentials or publishing events after a newer
+  session starts.
+- `crates/oxicord-native-host`: JSON Lines adapter around the executor. It owns
+  the store and projects the same snapshot as the native UI. Live sign-in is
+  refused unless the process starts with `--live`.
 - `frontend-native`: gpuix-svelte proof of concept under active development.
 - `frontend`: earlier DOM/Tauri experiment, retained during evaluation; it is
   not the target architecture and is not a validated client.
@@ -61,16 +68,20 @@ The Linux prebuilt package does not provide the headless test renderer.
   rendering is not available in the published native package.
 - The Wayland native-window automation passed against a Rust fixture with
   messages on two local dates, checking both day separators and navigation.
+- The native host passes five lifecycle tests (login refusal, READY,
+  selection/history, logout isolation and reconnect) plus a process protocol
+  test. The Svelte transport test covers unsolicited snapshot pushes and
+  revision ordering. The host has not been run against a live account.
 - No startup, memory, GPU or frame-time targets have been measured.
 
 ## Next steps
 
-1. Harden the offline Rust bridge, including bounded input and fixture data,
-   and validate native window interactions on Linux.
+1. Add the native sign-in surface and exercise the executor-backed host in
+   an authorized test environment.
 2. Maintain the pinned renderer, native dependencies and Bun lockfile;
    validate packaging and runtime requirements.
-3. Address credential identity preservation and session concurrency before
-   enabling any real account or write operation.
+3. Finish cancellation and stale-event coverage for background API tasks
+   before enabling any real account or write operation.
 4. Audit and migrate existing feature areas incrementally, retaining the
    original client until functional parity is established.
 5. Measure performance on the target hardware under documented, repeatable

@@ -257,6 +257,11 @@ impl Bridge {
         Ok(applied)
     }
 
+    /// Takes the loaded store out, for a host that projects the same state.
+    pub fn into_store(self) -> Store {
+        self.store
+    }
+
     fn apply_fixture_line(&mut self, line: &str, number: usize) -> Result<(), FixtureError> {
         let record: FixtureRecord = serde_json::from_str(line).map_err(|source| FixtureError::Json {
             line: number,

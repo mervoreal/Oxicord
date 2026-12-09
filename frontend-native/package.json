@@ -11,7 +11,7 @@
   "scripts": {
     "start": "bun ./node_modules/gpuix-svelte/bin/gpuix-svelte.js --bun app.ts",
     "build": "bun build.ts",
-    "sidecar:build": "cargo build -p oxicord-native-bridge",
+    "sidecar:build": "cargo build -p oxicord-native-bridge && cargo build -p oxicord-native-host",
     "typecheck": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.json --diagnostic-sources js,svelte --fail-on-warnings",
     "test": "bun run test:bridge && bun run test:timeline && bun run test:rust && bun run test:compile",
     "test:bridge": "bun test/bridge.test.ts",

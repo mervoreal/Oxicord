@@ -2,6 +2,10 @@
 //! gpui has its own executor and reqwest and the gateway need tokio.
 
 use std::path::PathBuf;
+use std::sync::{
+    Arc,
+    atomic::{AtomicU64, Ordering},
+};
 
 use async_channel::{Receiver, Sender};
 use oxicord_api::{
@@ -56,6 +60,8 @@ async fn run(
 ) {
     let mut live: Option<Live> = None;
     let mut browser_open = false;
+    let gate = SessionGate::default();
+    let (login_tx, login_rx) = async_channel::unbounded();
     let fetcher = Fetcher::new().expect("failed to build the image fetcher");
 
     loop {
@@ -65,7 +71,17 @@ async fn run(
                 match command {
                     Command::Login(token) => {
                         browser_open = false;
-                        replace(&mut live, begin_login(token, None, &events).await);
+                        // Stop the old session before validation so its events
+                        // can never leak into the account being opened.
+                        replace(&mut live, None);
+                        let generation = gate.begin();
+                        let events = events.clone();
+                        let gate = gate.clone();
+                        let tx = login_tx.clone();
+                        tokio::spawn(async move {
+                            let started = begin_login(token, None, &events, generation, &gate).await;
+                            let _ = tx.send((generation, started)).await;
+                        });
                     }
                     Command::BrowserLogin => {
                         if !browser_open {
@@ -95,6 +111,7 @@ async fn run(
                     }
                     Command::Logout => {
                         browser_open = false;
+                        gate.begin();
                         replace(&mut live, None);
                         credentials::clear();
                         let _ = events.send(Event::LoggedOut).await;
@@ -109,10 +126,45 @@ async fn run(
             capture = signed_in.recv() => {
                 let Ok(capture) = capture else { break };
                 browser_open = false;
-                let started = begin_login(capture.token, capture.identity, &events).await;
-                replace(&mut live, started);
+                replace(&mut live, None);
+                let generation = gate.begin();
+                let events = events.clone();
+                let gate = gate.clone();
+                let tx = login_tx.clone();
+                tokio::spawn(async move {
+                    let started =
+                        begin_login(capture.token, capture.identity, &events, generation, &gate).await;
+                    let _ = tx.send((generation, started)).await;
+                });
+            }
+            result = login_rx.recv() => {
+                let Ok((generation, started)) = result else { break };
+                if gate.is_current(generation) {
+                    replace(&mut live, started);
+                }
+                // A stale result is dropped here, which shuts its gateway and
+                // voice down before it can affect the current account.
             }
         }
+    }
+}
+
+/// The one number that decides which login may touch credentials or send
+/// events. Bumped by every login and logout.
+#[derive(Clone, Default)]
+struct SessionGate(Arc<AtomicU64>);
+
+impl SessionGate {
+    fn begin(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn current(&self) -> u64 {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    fn is_current(&self, generation: u64) -> bool {
+        self.current() == generation
     }
 }
 
@@ -1458,6 +1510,8 @@ async fn begin_login(
     token: String,
     identity: Option<Identity>,
     events: &Sender<Event>,
+    generation: u64,
+    gate: &SessionGate,
 ) -> Option<Live> {
     let shape = token_shape(&token);
     let (props, identity) = resolve_identity(&token, identity);
@@ -1470,6 +1524,7 @@ async fn begin_login(
     );
 
     let (api, user) = match validate(&token, &props).await {
+        _ if !gate.is_current(generation) => return None,
         Ok((_, user)) if user.bot => {
             tracing::warn!("REST accepted the token but it belongs to a bot");
             let message = "That is a bot token. Only user account tokens work here.";
@@ -1489,7 +1544,7 @@ async fn begin_login(
             return None;
         }
     };
-    let (gateway, voice) = connect(token, props, identity, user, events.clone());
+    let (gateway, voice) = connect(token, props, identity, user, events.clone(), generation, gate.clone());
     Some(Live { gateway, api, voice })
 }
 
@@ -1562,6 +1617,8 @@ fn connect(
     identity: Option<Identity>,
     user: User,
     events: Sender<Event>,
+    generation: u64,
+    gate: SessionGate,
 ) -> (GatewayHandle, Voice) {
     let config = GatewayConfig {
         props,
@@ -1576,6 +1633,9 @@ fn connect(
         let mut user = Some(user);
 
         while let Some(event) = gateway_events.recv().await {
+            if !gate.is_current(generation) {
+                return;
+            }
             if let GatewayEvent::State(state) = &event {
                 tracing::info!(?state, waiting_for_ready = waiting, "gateway state");
             }
@@ -1629,6 +1689,16 @@ mod tests {
         )
         .unwrap();
         GatewayEvent::Dispatch(ready)
+    }
+
+    #[test]
+    fn a_new_login_or_logout_invalidates_an_older_login() {
+        let gate = SessionGate::default();
+        let first = gate.begin();
+        assert!(gate.is_current(first));
+        let second = gate.begin();
+        assert!(!gate.is_current(first));
+        assert!(gate.is_current(second));
     }
 
     #[tokio::test]

@@ -1,0 +1,181 @@
+//! JSON Lines host around `oxicord-session-executor`.
+//!
+//! It never starts a session unless both `--live` is passed and a `login`
+//! request arrives. Without `--live`, login is refused and the process only
+//! answers snapshot/navigation requests against an empty session.
+
+#![forbid(unsafe_code)]
+
+use std::{
+    io::{self, BufRead, Write},
+    sync::Arc,
+};
+
+use oxicord_native_host::{Host, Push, Request, Response};use tokio::sync::Mutex;
+
+fn main() {
+    let mut live = false;
+    let mut fixture = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--live" => live = true,
+            "--fixture" => {
+                let Some(path) = args.next() else {
+                    eprintln!("--fixture needs a path");
+                    std::process::exit(2);
+                };
+                fixture = Some(path);
+            }
+            "-h" | "--help" => {
+                print!("{}", help());
+                return;
+            }
+            other => {
+                eprintln!("unknown argument {other}");
+                std::process::exit(2);
+            }
+        }
+    }
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("failed to start the host runtime");
+    if let Err(error) = runtime.block_on(run(live, fixture)) {
+        eprintln!("oxicord-native-host: {error}");
+        std::process::exit(2);
+    }
+}
+
+async fn run(live: bool, fixture: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
+    let backend = oxicord_session_executor::start();
+    let (request_tx, requests) = async_channel::unbounded();
+    std::thread::Builder::new()
+        .name("native-host-stdin".into())
+        .spawn(move || read_requests(request_tx))
+        .expect("failed to spawn stdin reader");
+
+    let out = Arc::new(Mutex::new(io::stdout()));
+    let mut host = match fixture {
+        Some(path) => {
+            let mut bridge = oxicord_native_bridge::Bridge::new();
+            let count = bridge.load_fixture(&path)?;
+            eprintln!("loaded {count} fixture records from {path}");
+            Host::from_fixture(backend.commands.clone(), bridge.into_store())
+        }
+        None => Host::new(backend.commands.clone(), live),
+    };
+
+    loop {
+        tokio::select! {
+            request = requests.recv() => {
+                let Ok(line) = request else { break };
+                let (response, closing) = handle_line(&mut host, &line);
+                write(&out, &response).await?;
+                if closing {
+                    let _ = backend.commands.try_send(oxicord_client_core::Command::Logout);
+                    break;
+                }
+            }
+            event = backend.events.recv() => {
+                let Ok(event) = event else { break };
+                if host.apply_event(event) {
+                    let revision = host.revision();
+                    let snapshot = host.snapshot();
+                    write(&out, &Push::Snapshot {
+                        protocol: oxicord_native_host::PROTOCOL,
+                        revision,
+                        snapshot,
+                    }).await?;
+                }
+                if let Some(notice) = host.take_notice() {
+                    write(&out, &Push::Notice {
+                        protocol: oxicord_native_host::PROTOCOL,
+                        message: notice,
+                    }).await?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn read_requests(tx: async_channel::Sender<String>) {
+    let stdin = io::stdin();
+    let mut lock = stdin.lock();
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match lock.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {
+                if !line.trim().is_empty() && tx.try_send(line.clone()).is_err() {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+}
+
+fn handle_line(host: &mut Host, line: &str) -> (Response, bool) {
+    let value: serde_json::Value = match serde_json::from_str(line) {
+        Ok(value) => value,
+        Err(error) => {
+            return (
+                Response {
+                    id: None,
+                    protocol: oxicord_native_host::PROTOCOL,
+                    ok: false,
+                    snapshot: None,
+                    revision: Some(host.revision()),
+                    error: Some(oxicord_native_host::ProtocolError {
+                        code: "invalidRequest",
+                        message: format!("Request is not JSON: {error}"),
+                    }),
+                    closing: None,
+                },
+                false,
+            );
+        }
+    };
+    let id = value.get("id").and_then(|id| id.as_u64());
+    match serde_json::from_value::<Request>(value) {
+        Ok(request) => {
+            let closing = request.command == "quit";
+            (host.handle(request), closing)
+        }
+        Err(error) => (
+            Response {
+                id,
+                protocol: oxicord_native_host::PROTOCOL,
+                ok: false,
+                snapshot: None,
+                revision: Some(host.revision()),
+                error: Some(oxicord_native_host::ProtocolError {
+                    code: "invalidRequest",
+                    message: error.to_string(),
+                }),
+                closing: None,
+            },
+            false,
+        ),
+    }
+}
+
+async fn write(out: &Arc<Mutex<io::Stdout>>, value: &impl serde::Serialize) -> io::Result<()> {
+    let mut out = out.lock().await;
+    serde_json::to_writer(&mut *out, value)?;
+    out.write_all(b"\n")?;
+    out.flush()
+}
+
+fn help() -> &'static str {
+    "\
+oxicord-native-host - JSON Lines host for the native Oxicord frontend
+
+Without --live, sign-in is refused and the process never opens a session.
+Commands: snapshot, selectGuild, selectChannel, loadOlder, login, logout, quit.
+"
+}

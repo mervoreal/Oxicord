@@ -6533,6 +6533,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxicord-native-host"
+version = "0.1.0"
+dependencies = [
+ "async-channel",
+ "oxicord-client-core",
+ "oxicord-engine",
+ "oxicord-gateway",
+ "oxicord-model",
+ "oxicord-native-bridge",
+ "oxicord-session-executor",
+ "oxicord-store",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "oxicord-preview"
 version = "0.1.0"
 dependencies = [

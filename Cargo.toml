@@ -36,6 +36,7 @@ qrcode = { version = "0.14", default-features = false }
 
 oxicord-client-core = { path = "crates/oxicord-client-core" }
 oxicord-engine = { path = "crates/oxicord-engine" }
+oxicord-native-bridge = { path = "crates/oxicord-native-bridge" }
 oxicord-model = { path = "crates/oxicord-model" }
 async-channel = "2"
 dirs = "6"

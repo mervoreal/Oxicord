@@ -122,7 +122,8 @@ type FakeMode =
   | "no-newline"
   | "exit-after-request"
   | "exit-on-navigation"
-  | "protocol-mismatch";
+  | "protocol-mismatch"
+  | "push";
 
 function fakeSidecarSource(mode: FakeMode): string {
   return `#!${process.execPath}
@@ -214,6 +215,15 @@ lines.on("line", (line) => {
       JSON.stringify({ id, protocol: 1, ok: true, snapshot: snapshot(INITIAL) })
     );
     process.exit(0);
+  }
+
+  if (request.command === "snapshot" && MODE === "push") {
+    writeLine({ id, protocol: 1, ok: true, snapshot: snapshot(INITIAL), revision: 1 });
+    setTimeout(() => {
+      writeLine({ event: "snapshot", protocol: 1, revision: 3, snapshot: snapshot("77") });
+      writeLine({ event: "snapshot", protocol: 1, revision: 2, snapshot: snapshot("88") });
+    }, 60);
+    return;
   }
 
   if (request.command === "snapshot") {
@@ -316,6 +326,22 @@ async function runFakeSidecarTests(): Promise<string[]> {
     assert.equal(bridge.snapshot().error, null);
   });
   covered.push("out-of-order navigation");
+
+  await withFakeBridge("push", { requestTimeoutMs: 2000 }, async (bridge) => {
+    await waitFor(
+      bridge,
+      () => bridge.snapshot().status === "ready" && bridge.snapshot().selected?.id === "77",
+      "push snapshot applied"
+    );
+    await delay(150);
+    assert.equal(
+      bridge.snapshot().selected?.id,
+      "77",
+      "an older push revision must not replace newer state"
+    );
+    assert.equal(bridge.snapshot().error, null);
+  });
+  covered.push("revisioned push snapshots");
 
   await withFakeBridge("framing", { requestTimeoutMs: 2000 }, async (bridge) => {
     await waitFor(

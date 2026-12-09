@@ -44,6 +44,12 @@ export interface RustBridgeOptions {
    * forever.
    */
   requestTimeoutMs?: number;
+  /** Binary to run instead of the bundled offline fixture bridge. */
+  sidecar?: string;
+  /** Arguments for that binary. */
+  args?: string[];
+  /** Whether the sidecar can serve `loadOlder`. */
+  loadOlder?: boolean;
 }
 
 const PROTOCOL_VERSION = 1;
@@ -142,10 +148,13 @@ export class RustBridge implements SessionBridge {
   private readonly listeners = new Set<(snapshot: Snapshot) => void>();
   private readonly pending = new Map<number, PendingRequest>();
   private readonly requestTimeoutMs: number;
+  private readonly sidecar: string | null;
+  private readonly args: string[] | null;
   private child: ChildProcessWithoutNullStreams | null = null;
   private stderr = "";
   private nextId = 0;
   private lastAppliedId = -1;
+  private lastRevision = -1;
   private started = false;
   private closing = false;
   private disposed = false;
@@ -162,6 +171,9 @@ export class RustBridge implements SessionBridge {
       typeof requested === "number" && Number.isFinite(requested) && requested > 0
         ? requested
         : DEFAULT_REQUEST_TIMEOUT_MS;
+    this.sidecar = options.sidecar ?? null;
+    this.args = options.args ?? null;
+    if (options.loadOlder) this.capabilities.loadOlder = true;
     process.once("exit", this.onProcessExit);
     void this.start();
   }
@@ -193,8 +205,11 @@ export class RustBridge implements SessionBridge {
     });
   }
 
-  loadOlder(_channelId: string): void {
-    // The offline protocol has no history paging.
+  loadOlder(channelId: string): void {
+    if (!this.capabilities.loadOlder) return;
+    void this.requestSnapshot("loadOlder", { channelId }).catch((error: unknown) => {
+      this.reportRequestError(error);
+    });
   }
 
   sendMessage(_channelId: string, _content: string): void {
@@ -248,9 +263,9 @@ export class RustBridge implements SessionBridge {
     this.started = true;
 
     try {
-      const binary = findSidecar();
-      const fixture = findFixture();
-      this.child = spawn(binary, ["--fixture", fixture], {
+      const binary = this.sidecar ?? findSidecar();
+      const args = this.args ?? ["--fixture", findFixture()];
+      this.child = spawn(binary, args, {
         stdio: ["pipe", "pipe", "pipe"],
         windowsHide: true
       });
@@ -409,6 +424,11 @@ export class RustBridge implements SessionBridge {
       return;
     }
 
+    if (typeof parsed.event === "string") {
+      this.onPush(parsed);
+      return;
+    }
+
     let id: number | null = null;
     if (parsed.id !== undefined && parsed.id !== null) {
       if (typeof parsed.id !== "number" || !Number.isSafeInteger(parsed.id) || parsed.id < 0) {
@@ -436,11 +456,23 @@ export class RustBridge implements SessionBridge {
     }
     if (parsed.closing === true) response.closing = true;
 
-    // Whole-state snapshots are ordered by request id. A response that arrives
-    // late can never move the UI backwards over a newer navigation.
-    if (response.snapshot && (id === null || id > this.lastAppliedId)) {
-      if (id !== null) this.lastAppliedId = id;
-      this.applySnapshot(response.snapshot);
+    // Whole-state snapshots are ordered by revision when the host supplies one,
+    // falling back to the request id for the older offline protocol. A response
+    // that arrives late can never move the UI backwards over newer state.
+    const revision =
+      typeof parsed.revision === "number" && Number.isSafeInteger(parsed.revision) && parsed.revision >= 0
+        ? parsed.revision
+        : null;
+    if (response.snapshot) {
+      const newer =
+        revision !== null
+          ? revision >= this.lastRevision
+          : id === null || id > this.lastAppliedId;
+      if (newer) {
+        if (revision !== null) this.lastRevision = revision;
+        if (id !== null) this.lastAppliedId = id;
+        this.applySnapshot(response.snapshot);
+      }
     }
 
     if (response.error) {
@@ -457,6 +489,30 @@ export class RustBridge implements SessionBridge {
         clearTimeout(pending.timer);
         pending.resolve(response);
       }
+    }
+  }
+
+  private onPush(frame: Record<string, unknown>): void {
+    if (frame.event === "snapshot") {
+      if (!isRecord(frame.snapshot)) {
+        this.reportError("Rust bridge sent a push snapshot that is not an object.");
+        return;
+      }
+      const revision =
+        typeof frame.revision === "number" &&
+        Number.isSafeInteger(frame.revision) &&
+        frame.revision >= 0
+          ? frame.revision
+          : null;
+      if (revision !== null) {
+        if (revision < this.lastRevision) return;
+        this.lastRevision = revision;
+      }
+      this.applySnapshot(frame.snapshot as unknown as Snapshot);
+      return;
+    }
+    if (frame.event === "notice" && typeof frame.message === "string") {
+      this.reportError(frame.message);
     }
   }
 
@@ -544,4 +600,27 @@ export class RustBridge implements SessionBridge {
 
 export function createRustBridge(options: RustBridgeOptions = {}): RustBridge {
   return new RustBridge(options);
+}
+
+/**
+ * The executor-backed host. It starts with live sign-in disabled unless
+ * `live` is explicitly true; without a login command it stays empty.
+ */
+export function createHostBridge(live = false): RustBridge {
+  const fromEnv = readEnvPath("OXICORD_NATIVE_HOST");
+  const sidecar =
+    fromEnv ??
+    candidates(process.platform === "win32" ? "target/debug/oxicord-native-host.exe" : "target/debug/oxicord-native-host").find(
+      existsSync
+    );
+  if (!sidecar) {
+    throw new Error(
+      'Native host not found. Build it with "cargo build -p oxicord-native-host" or set OXICORD_NATIVE_HOST.'
+    );
+  }
+  return new RustBridge({
+    sidecar,
+    args: live ? ["--live"] : ["--fixture", findFixture()],
+    loadOlder: true
+  });
 }
