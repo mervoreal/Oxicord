@@ -8,6 +8,15 @@ how the work comes back together.
 
 Written 2026-11-12, at commit 17cc381 (558 tests passing).
 
+> **2026-12-09 frontend change.** The UI is being ported from gpui to Svelte
+> 5 using gpuix-svelte. The existing GPUI client remains the working
+> implementation; `oxicord-engine` and `frontend-native/` are experimental,
+> and the earlier Tauri experiment is not the target architecture. The lane
+> queues below still describe feature work. Read `docs/svelte-port.md` first.
+> The rules in
+> sections 1, 9, 14 and 15 still apply, including the write rules and the
+> ban on em dashes.
+
 Contents:
 
 1. The rules every agent follows

@@ -1,0 +1,31 @@
+{
+  "name": "oxicord-frontend-native",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "gpuix-svelte native frontend prototype for Oxicord, fixture data only",
+  "engines": {
+    "bun": ">=1.4.0",
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "bun ./node_modules/gpuix-svelte/bin/gpuix-svelte.js --bun app.ts",
+    "build": "bun build.ts",
+    "sidecar:build": "cargo build -p oxicord-native-bridge",
+    "typecheck": "tsc --noEmit && svelte-check --tsconfig ./tsconfig.json --diagnostic-sources js,svelte --fail-on-warnings",
+    "test": "bun run test:bridge && bun run test:rust && bun run test:compile",
+    "test:bridge": "bun test/bridge.test.ts",
+    "test:rust": "bun test/rust-bridge.test.ts",
+    "test:compile": "bun ./node_modules/gpuix-svelte/bin/gpuix-svelte.js --bun test/compile.ts",
+    "test:window": "bun ./node_modules/gpuix-svelte/bin/gpuix-svelte.js --bun test/automation.ts"
+  },
+  "dependencies": {
+    "gpuix-svelte": "0.6.0",
+    "@gpuix/native": "0.11.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "svelte-check": "^4.7.6",
+    "typescript": "^5.9.3"
+  }
+}

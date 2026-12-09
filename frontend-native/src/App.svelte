@@ -1,0 +1,193 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { media_query } from "gpuix-svelte";
+  import ChannelSidebar from "./components/ChannelSidebar.svelte";
+  import ChatHeader from "./components/ChatHeader.svelte";
+  import Composer from "./components/Composer.svelte";
+  import GuildRail from "./components/GuildRail.svelte";
+  import MemberList from "./components/MemberList.svelte";
+  import MessageList from "./components/MessageList.svelte";
+  import VoicePanel from "./components/VoicePanel.svelte";
+  import type { SessionBridge, Snapshot } from "./lib/types.ts";
+
+  let { bridge }: { bridge: SessionBridge } = $props();
+
+  // Read the bridge lazily until the first subscription lands, so the prop is
+  // never captured as a non-reactive initial value.
+  let live = $state<Snapshot | null>(null);
+  const snapshot = $derived(live ?? bridge.snapshot());
+  const wide = media_query("(min-width: 1120px)");
+  const channel = $derived(snapshot.selected);
+  const voice = $derived(channel?.kind === 2);
+  const sourceLabel = $derived(
+    bridge.kind === "rust-jsonl" ? "RUST FIXTURE" : "LOCAL FIXTURE"
+  );
+  const composerHint = $derived(
+    bridge.capabilities.sendMessages
+      ? "Enter sends. Fixture only, nothing leaves this process."
+      : "Read-only offline Rust sidecar. Message writes are not implemented."
+  );
+
+  onMount(() => {
+    live = bridge.snapshot();
+    const stop = bridge.subscribe((next) => {
+      live = next;
+    });
+    return stop;
+  });
+
+  function selectGuild(guildId: string | null): void {
+    bridge.selectGuild(guildId);
+  }
+
+  function selectChannel(channelId: string): void {
+    bridge.selectChannel(channelId);
+  }
+
+  function sendMessage(content: string): void {
+    if (!snapshot.selected || !bridge.capabilities.sendMessages) return;
+    bridge.sendMessage(snapshot.selected.id, content);
+  }
+</script>
+
+<div class="app">
+  <GuildRail guilds={snapshot.guilds} selectedGuild={snapshot.selectedGuild} onSelect={selectGuild} />
+
+  <div class="workspace">
+    <ChannelSidebar {snapshot} onSelectChannel={selectChannel} />
+
+    <div class="main">
+      {#if channel}
+        <ChatHeader {channel} memberCount={snapshot.members.length} {sourceLabel} />
+
+        {#if snapshot.error}
+          <div class="banner" testid="bridge-error">
+            <text class="banner-text">{snapshot.error}</text>
+          </div>
+        {/if}
+
+        {#if voice}
+          <VoicePanel {channel} />
+        {:else}
+          <div class="chat-body">
+            <MessageList {channel} />
+            {#if wide.current && snapshot.members.length > 0}
+              <MemberList members={snapshot.members} />
+            {/if}
+          </div>
+          <Composer
+            {channel}
+            onSend={sendMessage}
+            readOnly={!bridge.capabilities.sendMessages}
+            hint={composerHint}
+          />
+        {/if}
+      {:else}
+        <div class="empty">
+          <text class="empty-title">
+            {snapshot.status === "failed"
+              ? "Rust bridge failed"
+              : snapshot.status === "connecting"
+                ? "Starting Rust fixture bridge"
+                : "No channel selected"}
+          </text>
+          <text class="empty-sub">
+            {snapshot.error ?? "Pick a guild in the rail, then a channel in the sidebar."}
+          </text>
+        </div>
+      {/if}
+    </div>
+  </div>
+</div>
+
+<style>
+  :root {
+    --bg: #1e1f22;
+    --rail: #1a1b1e;
+    --sidebar: #2b2d31;
+    --chat: #313338;
+    --hover: #35373c;
+    --selected: #404249;
+    --raised: #383a40;
+    --message-hover: #2e3035;
+    --ink: #f2f3f5;
+    --ink-soft: #dbdee1;
+    --dim: #b5bac1;
+    --muted: #949ba4;
+    --edge: #3f4147;
+    --brand: #5865f2;
+    --brand-hover: #4752c4;
+    --brand-soft: #a5b3ff;
+    --green: #23a55a;
+    --yellow: #f0b232;
+    --danger: #f23f43;
+    --scroller-thumb: #1a1b1e;
+    --scroller-thumb-hover: #111214;
+  }
+  .app {
+    display: flex;
+    flex-direction: row;
+    width: 100%;
+    height: 100%;
+    background-color: var(--bg);
+    color: var(--ink);
+  }
+  .workspace {
+    display: flex;
+    flex-direction: row;
+    flex-grow: 1;
+    min-width: 0;
+  }
+  .main {
+    display: flex;
+    flex-direction: column;
+    flex-grow: 1;
+    min-width: 0;
+    height: 100%;
+  }
+  .chat-body {
+    display: flex;
+    flex-direction: row;
+    flex-grow: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+  .banner {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    padding: 6px 16px;
+    background-color: #f23f4322;
+    border-bottom-width: 1px;
+    border-bottom-style: solid;
+    border-bottom-color: var(--danger);
+    flex-shrink: 0;
+  }
+  .banner-text {
+    color: #ffb4b6;
+    font-size: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-grow: 1;
+    background-color: var(--chat);
+  }
+  .empty-title {
+    color: var(--ink);
+    font-size: 20px;
+    font-weight: 700;
+  }
+  .empty-sub {
+    max-width: 420px;
+    color: var(--muted);
+    font-size: 13px;
+    text-align: center;
+  }
+</style>

@@ -1,0 +1,144 @@
+<script lang="ts">
+  import type { ChannelView } from "../lib/types.ts";
+
+  let {
+    channel,
+    onSend,
+    readOnly = false,
+    hint = "Enter sends. Fixture only, nothing leaves this process."
+  }: {
+    channel: ChannelView;
+    onSend: (content: string) => void;
+    readOnly?: boolean;
+    hint?: string;
+  } = $props();
+
+  let draft = $state("");
+  const enabled = $derived(channel.canSend && !readOnly);
+
+  function submit(value: string): void {
+    const content = value.trim();
+    if (!content || !enabled) return;
+    onSend(content);
+    draft = "";
+  }
+</script>
+
+<div class="composer">
+  <div class="field" class:disabled={!enabled}>
+    <div class="plus">+</div>
+    <input
+      class="input"
+      testid="composer-input"
+      value={draft}
+      readonly={!enabled}
+      placeholder={enabled ? `Message ${channel.guildId === null ? "@" : "#"}${channel.name}` : readOnly ? "Read-only Rust fixture bridge" : "You cannot send messages here"}
+      onchange={(event) => (draft = event.value)}
+      onsubmit={(event) => submit(event.value)}
+    />
+    <button
+      class="send"
+      class:ready={enabled && draft.trim().length > 0}
+      class:disabled={!enabled}
+      testid="composer-send"
+      disabled={!enabled}
+      aria-label="Send message"
+      onclick={() => submit(draft)}
+    >
+      <text class="send-mark">SEND</text>
+    </button>
+  </div>
+  <div class="hint">
+    <text class="hint-text">{hint}</text>
+    <text class="counter">{draft.length}/2000</text>
+  </div>
+</div>
+
+<style>
+  .composer {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 16px 12px 16px;
+    background-color: var(--chat);
+    flex-shrink: 0;
+  }
+  .field {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding-left: 12px;
+    padding-right: 6px;
+    border-radius: 8px;
+    background-color: var(--raised);
+  }
+  .field.disabled {
+    opacity: 0.6;
+  }
+  .plus {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 11px;
+    background-color: var(--dim);
+    color: var(--chat);
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .plus:hover {
+    background-color: var(--ink);
+  }
+  .input {
+    flex-grow: 1;
+    height: 32px;
+    padding-left: 4px;
+    border-width: 0;
+    background-color: transparent;
+    color: var(--ink);
+    font-size: 14px;
+  }
+  .send {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 54px;
+    height: 30px;
+    border-width: 0;
+    border-radius: 5px;
+    background-color: var(--brand);
+    cursor: pointer;
+    user-select: none;
+    flex-shrink: 0;
+  }
+  .send.ready {
+    background-color: var(--brand-hover);
+  }
+  .send.disabled {
+    background-color: var(--muted);
+  }
+  .send-mark {
+    color: #ffffff;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .hint {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .hint-text,
+  .counter {
+    color: var(--muted);
+    font-size: 10px;
+  }
+</style>

@@ -1,0 +1,12 @@
+[package]
+name = "oxicord-native-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oxicord-engine.workspace = true
+oxicord-model.workspace = true
+oxicord-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
