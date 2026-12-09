@@ -21,8 +21,14 @@ actions, no destructive Git operations.
 - `frontend-native`: gpuix-svelte views over the JSONL host. Fixture host mode
   is selected with `OXICORD_BRIDGE=host`; otherwise the older fixture bridge
   runs.
-- Native host now forwards `sendMessage` to the executor when live. Fixture
-  mode is read-only until simulated local sending lands.
+- Native host forwards `sendMessage` to the executor when live. Fixture mode
+  now creates a local echo, including replies, so the composer works offline.
+- The Svelte composer supports reply targets; the host handles `replyTo`.
+- Native-window automation passed for host fixture navigation and composer
+  send before the latest reply-UI change. A later run timed out in the
+  automation bounds query while the desktop was busy; the app itself launched.
+  Treat the latest reply interaction as compile/typecheck verified but window
+  verification pending.
 
 ## Verification commands
 

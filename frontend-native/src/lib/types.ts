@@ -196,6 +196,6 @@ export interface SessionBridge {
   selectGuild(guildId: string | null): void;
   selectChannel(channelId: string): void;
   loadOlder(channelId: string): void;
-  sendMessage(channelId: string, content: string): void;
+  sendMessage(channelId: string, content: string, replyTo?: string): void;
   dispose?(): void | Promise<void>;
 }

@@ -6537,6 +6537,7 @@ name = "oxicord-native-host"
 version = "0.1.0"
 dependencies = [
  "async-channel",
+ "chrono",
  "oxicord-client-core",
  "oxicord-engine",
  "oxicord-gateway",

@@ -8,13 +8,14 @@
   import MemberList from "./components/MemberList.svelte";
   import MessageList from "./components/MessageList.svelte";
   import VoicePanel from "./components/VoicePanel.svelte";
-  import type { SessionBridge, Snapshot } from "./lib/types.ts";
+  import type { MessageView, SessionBridge, Snapshot } from "./lib/types.ts";
 
   let { bridge }: { bridge: SessionBridge } = $props();
 
   // Read the bridge lazily until the first subscription lands, so the prop is
   // never captured as a non-reactive initial value.
   let live = $state<Snapshot | null>(null);
+  let replyTo = $state<MessageView | null>(null);
   const snapshot = $derived(live ?? bridge.snapshot());
   const wide = media_query("(min-width: 1120px)");
   const channel = $derived(snapshot.selected);
@@ -46,7 +47,12 @@
 
   function sendMessage(content: string): void {
     if (!snapshot.selected || !bridge.capabilities.sendMessages) return;
-    bridge.sendMessage(snapshot.selected.id, content);
+    bridge.sendMessage(snapshot.selected.id, content, replyTo?.id);
+    replyTo = null;
+  }
+
+  function reply(message: MessageView): void {
+    replyTo = message;
   }
 </script>
 
@@ -70,7 +76,7 @@
           <VoicePanel {channel} />
         {:else}
           <div class="chat-body">
-            <MessageList {channel} />
+            <MessageList {channel} onReply={reply} />
             {#if wide.current && snapshot.members.length > 0}
               <MemberList members={snapshot.members} />
             {/if}
@@ -80,6 +86,8 @@
             onSend={sendMessage}
             readOnly={!bridge.capabilities.sendMessages}
             hint={composerHint}
+            {replyTo}
+            onCancelReply={() => (replyTo = null)}
           />
         {/if}
       {:else}

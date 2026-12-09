@@ -5,12 +5,16 @@
     channel,
     onSend,
     readOnly = false,
-    hint = "Enter sends. Fixture only, nothing leaves this process."
+    hint = "Enter sends. Fixture only, nothing leaves this process.",
+    replyTo = null,
+    onCancelReply
   }: {
     channel: ChannelView;
     onSend: (content: string) => void;
     readOnly?: boolean;
     hint?: string;
+    replyTo?: { authorName: string; content: string } | null;
+    onCancelReply?: () => void;
   } = $props();
 
   let draft = $state("");
@@ -25,6 +29,12 @@
 </script>
 
 <div class="composer">
+  {#if replyTo}
+    <div class="reply-bar">
+      <text class="reply-label">Replying to {replyTo.authorName}</text>
+      <button class="reply-cancel" onclick={() => onCancelReply?.()}>Cancel</button>
+    </div>
+  {/if}
   <div class="field" class:disabled={!enabled}>
     <div class="plus">+</div>
     <input
@@ -62,6 +72,26 @@
     padding: 8px 16px 12px 16px;
     background-color: var(--chat);
     flex-shrink: 0;
+  }
+  .reply-bar {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  .reply-label {
+    color: var(--dim);
+    font-size: 11px;
+  }
+  .reply-cancel {
+    color: var(--dim);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .reply-cancel:hover {
+    color: var(--ink);
   }
   .field {
     display: flex;

@@ -123,7 +123,7 @@ export class FixtureBridge implements SessionBridge {
     // `load_older` and waits for the next snapshot.
   }
 
-  sendMessage(channelId: string, content: string): void {
+  sendMessage(channelId: string, content: string, replyTo?: string): void {
     const text = content.trim();
     if (!text) return;
 
@@ -131,6 +131,8 @@ export class FixtureBridge implements SessionBridge {
     const dm = findDm(this.world, channelId);
     if (!channel && !dm) return;
 
+    const messages = channel ? channel.messages : dm!.messages;
+    const target = replyTo ? messages.find((message) => message.id === replyTo) : undefined;
     const outgoing: MessageView = {
       id: `local-${++this.sequence}`,
       author: this.world.me,
@@ -144,10 +146,12 @@ export class FixtureBridge implements SessionBridge {
       attachments: [],
       embeds: [],
       reactions: [],
-      reply: null
+      reply: target
+        ? { authorName: target.authorName, content: target.content, deleted: false }
+        : null
     };
 
-    (channel ? channel.messages : dm!.messages).push(outgoing);
+    messages.push(outgoing);
     this.emit();
   }
 

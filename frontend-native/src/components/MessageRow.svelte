@@ -4,10 +4,12 @@
 
   let {
     message,
-    grouped = false
+    grouped = false,
+    onReply
   }: {
     message: MessageView;
     grouped?: boolean;
+    onReply?: (message: MessageView) => void;
   } = $props();
 
   const AVATAR_COLORS = ["#5865f2", "#eb459e", "#23a55a", "#f0b232", "#f23f43", "#2ac3de"];
@@ -49,6 +51,9 @@
             <div class="bot">BOT</div>
           {/if}
           <text class="time">{formatTime(message.timestamp)}</text>
+          {#if onReply}
+            <button class="reply-action" testid={`reply-${message.id}`} onclick={() => onReply?.(message)}>Reply</button>
+          {/if}
           {#if message.pinned}
             <div class="pinned">PINNED</div>
           {/if}
@@ -170,6 +175,16 @@
   .time {
     color: var(--muted);
     font-size: 11px;
+  }
+  .reply-action {
+    padding-left: 4px;
+    padding-right: 4px;
+    color: var(--dim);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .reply-action:hover {
+    color: var(--ink);
   }
   .pinned {
     color: var(--yellow);

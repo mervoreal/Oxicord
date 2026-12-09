@@ -3,9 +3,9 @@
   import { formatDate } from "../lib/format.ts";
   import { buildTimeline, historyNotice, historyState } from "../lib/timeline.ts";
   import MessageRow from "./MessageRow.svelte";
-  import type { ChannelView } from "../lib/types.ts";
+  import type { ChannelView, MessageView as MessageRowMessage } from "../lib/types.ts";
 
-  let { channel }: { channel: ChannelView } = $props();
+  let { channel, onReply }: { channel: ChannelView; onReply?: (message: MessageRowMessage) => void } = $props();
 
   const isDm = $derived(channel.guildId === null);
   const history = $derived(historyState(channel));
@@ -29,7 +29,7 @@
           <div class="date-line"></div>
         </div>
       {:else}
-        <MessageRow message={row.message} grouped={row.grouped} />
+        <MessageRow message={row.message} grouped={row.grouped} {onReply} />
       {/if}
     {/each}
 

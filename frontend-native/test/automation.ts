@@ -24,8 +24,11 @@ await writeFile(fixture, `${original.trimEnd()}\n${JSON.stringify({
 let app: Awaited<ReturnType<typeof launch>> | undefined;
 try {
   app = await launch({ entry: "app.ts", bun: true, env: { OXICORD_NATIVE_FIXTURE: fixture } });
-  await app.getByText("first offline fixture message").waitFor();
+  console.log("automation: launched");
   await app.getByText("RUST FIXTURE").waitFor();
+  console.log("automation: header");
+  await app.getByText("first offline fixture message").waitFor();
+  console.log("automation: first message");
   await app.getByText("a message on a later day").waitFor();
   await app.getByTestId(`day-divider-${localDateKey("2026-12-09T12:00:00+00:00")}`).waitFor();
   await app.getByTestId(`day-divider-${localDateKey(later)}`).waitFor();
@@ -48,6 +51,12 @@ try {
     await app.getByTestId("composer-input").fill("native simulated send");
     await app.getByTestId("composer-send").click();
     await app.getByText("native simulated send").waitFor();
+
+    await app.getByTestId("reply-501").click();
+    await app.getByText("Replying to Ada").waitFor();
+    await app.getByTestId("composer-input").fill("native reply echo");
+    await app.getByTestId("composer-send").click();
+    await app.getByText("native reply echo").waitFor();
   }
 
   console.log("live window automation passed: Rust guild, channel, home, DM, date dividers, composer send");

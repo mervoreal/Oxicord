@@ -215,12 +215,12 @@ export class RustBridge implements SessionBridge {
     });
   }
 
-  sendMessage(channelId: string, content: string): void {
+  sendMessage(channelId: string, content: string, replyTo?: string): void {
     if (!this.capabilities.sendMessages) {
       this.reportError("The offline Rust fixture bridge is read-only; sending is not implemented.");
       return;
     }
-    void this.requestSnapshot("sendMessage", { channelId, content }).catch((error: unknown) => {
+    void this.requestSnapshot("sendMessage", { channelId, content, replyTo }).catch((error: unknown) => {
       this.reportRequestError(error);
     });
   }
