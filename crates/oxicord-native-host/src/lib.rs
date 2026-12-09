@@ -29,6 +29,10 @@ pub struct Request {
     pub channel_id: Option<String>,
     #[serde(default)]
     pub token: Option<String>,
+    #[serde(default)]
+    pub content: Option<String>,
+    #[serde(default, rename = "replyTo")]
+    pub reply_to: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -242,6 +246,51 @@ impl Host {
                 self.touch();
                 self.reply(id)
             }
+            "sendMessage" => {
+                if !self.is_live() {
+                    return self.fail(id, "offline", "Sending needs a live session.");
+                }
+                let channel = match request
+                    .channel_id
+                    .as_deref()
+                    .and_then(|value| value.parse::<Snowflake>().ok())
+                    .or(self.selected)
+                {
+                    Some(channel) => channel,
+                    None => return self.fail(id, "noChannel", "No channel is open."),
+                };
+                let Some(open) = self.store.channel(channel) else {
+                    return self.fail(id, "unknownChannel", "That channel is not in this session.");
+                };
+                let Some(content) = request.content else {
+                    return self.fail(id, "missingField", "sendMessage needs content.");
+                };
+                if content.trim().is_empty() {
+                    return self.fail(id, "emptyMessage", "The message is empty.");
+                }
+                if content.encode_utf16().count() > 2000 {
+                    return self.fail(id, "messageTooLong", "Discord messages are limited to 2000 characters.");
+                }
+                let reply_to = match request.reply_to {
+                    Some(value) => match value.parse::<Snowflake>() {
+                        Ok(id) => Some(id),
+                        Err(_) => return self.fail(id, "invalidRequest", "replyTo is not a snowflake."),
+                    },
+                    None => None,
+                };
+                let _ = self.commands.try_send(Command::SendMessage {
+                    channel,
+                    guild: open.guild_id,
+                    content,
+                    reply_to,
+                    ping_reply: true,
+                    files: Vec::new(),
+                    stickers: Vec::new(),
+                    poll: None,
+                });
+                self.touch();
+                self.reply(id)
+            }
             other => self.fail(id, "unknownCommand", format!("Unknown command {other:?}.")),
         }
     }
@@ -350,7 +399,15 @@ mod tests {
     use super::*;
 
     fn request(command: &str) -> Request {
-        Request { id: Some(1), command: command.into(), guild_id: None, channel_id: None, token: None }
+        Request {
+            id: Some(1),
+            command: command.into(),
+            guild_id: None,
+            channel_id: None,
+            token: None,
+            content: None,
+            reply_to: None,
+        }
     }
 
     fn ready() -> DispatchEvent {
@@ -388,6 +445,8 @@ mod tests {
             guild_id: None,
             channel_id: None,
             token: Some("secret".into()),
+            content: None,
+            reply_to: None,
         });
         assert!(!response.ok);
         assert_eq!(response.error.unwrap().code, "liveDisabled");
@@ -403,6 +462,8 @@ mod tests {
             guild_id: None,
             channel_id: None,
             token: Some("fixture-token".into()),
+            content: None,
+            reply_to: None,
         });
         assert!(response.ok);
         assert!(matches!(commands.try_recv(), Ok(Command::Login(_))));
@@ -469,8 +530,56 @@ mod tests {
     }
 
     #[test]
-    fn reconnect_state_is_visible_and_categories_are_not_selectable() {
+    fn sending_forwards_the_existing_send_message_command() {
+        let (mut host, commands) = live_host();
+        let user: User = serde_json::from_value(json!({ "id": "1", "username": "me" })).unwrap();
+        host.apply_event(Event::Authenticated(user));
+        host.apply_event(Event::Gateway(GatewayEvent::Dispatch(ready())));
+        let mut select = request("selectChannel");
+        select.channel_id = Some("11".into());
+        host.handle(select);
+        let _ = commands.try_recv();
+
+        let response = host.handle(Request {
+            id: Some(7),
+            command: "sendMessage".into(),
+            guild_id: None,
+            channel_id: None,
+            token: None,
+            content: Some("hello from the native host".into()),
+            reply_to: Some("501".into()),
+        });
+        assert!(response.ok, "{:?}", response.error.map(|error| error.message));
+        match commands.try_recv() {
+            Ok(Command::SendMessage { channel, guild, content, reply_to, files, stickers, ping_reply, .. }) => {
+                assert_eq!(channel, Snowflake(11));
+                assert_eq!(guild, Some(Snowflake(100)));
+                assert_eq!(content, "hello from the native host");
+                assert_eq!(reply_to, Some(Snowflake(501)));
+                assert!(files.is_empty() && stickers.is_empty() && ping_reply);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sending_without_a_live_session_is_refused() {
         let (mut host, _commands) = live_host();
+        let response = host.handle(Request {
+            id: Some(8),
+            command: "sendMessage".into(),
+            guild_id: None,
+            channel_id: None,
+            token: None,
+            content: Some("hello".into()),
+            reply_to: None,
+        });
+        assert!(!response.ok);
+        assert_eq!(response.error.unwrap().code, "offline");
+    }
+
+    #[test]
+    fn reconnect_state_is_visible_and_categories_are_not_selectable() {        let (mut host, _commands) = live_host();
         let user: User = serde_json::from_value(json!({ "id": "1", "username": "me" })).unwrap();
         host.apply_event(Event::Authenticated(user));
         host.apply_event(Event::Gateway(GatewayEvent::Dispatch(ready())));

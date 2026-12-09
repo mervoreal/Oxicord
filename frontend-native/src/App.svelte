@@ -24,7 +24,7 @@
   );
   const composerHint = $derived(
     bridge.capabilities.sendMessages
-      ? "Enter sends. Fixture only, nothing leaves this process."
+      ? "Enter sends to the active session."
       : "Read-only offline Rust sidecar. Message writes are not implemented."
   );
 

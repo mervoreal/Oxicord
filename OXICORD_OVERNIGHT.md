@@ -1,0 +1,44 @@
+# Overnight runbook and checkpoint
+
+The requested `OXICORD_OVERNIGHT.md` was absent from the checkout at the start
+of the unattended session. This file records the operating limits used instead:
+offline fixtures only, live access disabled, no credentials or real account
+actions, no destructive Git operations.
+
+## Branch
+
+- Branch: `svelte-port`, tracking `mervoreal/svelte-port`.
+- Base: `62e5e0a Connect native host to shared executor`.
+- Original GPUI client remains intact and builds separately.
+
+## Current slice
+
+- `crates/oxicord-session-executor`: shared networking, credentials, voice.
+  Login is generation-gated so a superseded login cannot save credentials or
+  publish events.
+- `crates/oxicord-native-host`: JSONL host over the executor and store. Live
+  login is refused without `--live`; `--fixture` serves deterministic data.
+- `frontend-native`: gpuix-svelte views over the JSONL host. Fixture host mode
+  is selected with `OXICORD_BRIDGE=host`; otherwise the older fixture bridge
+  runs.
+- Native host now forwards `sendMessage` to the executor when live. Fixture
+  mode is read-only until simulated local sending lands.
+
+## Verification commands
+
+```bash
+cargo test -p oxicord-session-executor -p oxicord-native-host --offline
+cargo check -p oxicord --offline
+cd frontend-native
+PATH="$HOME/.bun/bin:$PATH" bun run test
+PATH="$HOME/.bun/bin:$PATH" bun run typecheck
+PATH="$HOME/.bun/bin:$PATH" OXICORD_BRIDGE=host bun run test:window
+```
+
+## Known limits
+
+- No live Discord session was authorized or attempted.
+- Linux headless rendering is unavailable in the published gpuix-svelte addon;
+  native-window automation is used instead.
+- No startup, memory, CPU, GPU or frame-time baseline exists yet.
+- Packaging for the Bun frontend plus Rust host is not implemented.

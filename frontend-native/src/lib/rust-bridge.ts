@@ -50,6 +50,8 @@ export interface RustBridgeOptions {
   args?: string[];
   /** Whether the sidecar can serve `loadOlder`. */
   loadOlder?: boolean;
+  /** Whether the sidecar accepts `sendMessage`. */
+  sendMessages?: boolean;
 }
 
 const PROTOCOL_VERSION = 1;
@@ -174,6 +176,7 @@ export class RustBridge implements SessionBridge {
     this.sidecar = options.sidecar ?? null;
     this.args = options.args ?? null;
     if (options.loadOlder) this.capabilities.loadOlder = true;
+    if (options.sendMessages) this.capabilities.sendMessages = true;
     process.once("exit", this.onProcessExit);
     void this.start();
   }
@@ -212,8 +215,14 @@ export class RustBridge implements SessionBridge {
     });
   }
 
-  sendMessage(_channelId: string, _content: string): void {
-    this.reportError("The offline Rust fixture bridge is read-only; sending is not implemented.");
+  sendMessage(channelId: string, content: string): void {
+    if (!this.capabilities.sendMessages) {
+      this.reportError("The offline Rust fixture bridge is read-only; sending is not implemented.");
+      return;
+    }
+    void this.requestSnapshot("sendMessage", { channelId, content }).catch((error: unknown) => {
+      this.reportRequestError(error);
+    });
   }
 
   async dispose(): Promise<void> {
@@ -621,6 +630,7 @@ export function createHostBridge(live = false): RustBridge {
   return new RustBridge({
     sidecar,
     args: live ? ["--live"] : ["--fixture", findFixture()],
-    loadOlder: true
+    loadOlder: live,
+    sendMessages: live
   });
 }
