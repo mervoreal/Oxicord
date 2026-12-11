@@ -1,4 +1,5 @@
 <script lang="ts">
+  import RichText from "./RichText.svelte";
   import { fileSize, formatTime, initials } from "../lib/format.ts";
   import type { MessageView } from "../lib/types.ts";
 
@@ -77,7 +78,7 @@
         </div>
       {/if}
 
-      <text class="content">{message.content}</text>
+      <RichText text={message.content} />
       {#if message.edited}
         <text class="edited">(edited)</text>
       {/if}
@@ -207,12 +208,6 @@
     color: var(--yellow);
     font-size: 9px;
     font-weight: 700;
-  }
-  .content {
-    color: var(--ink-soft);
-    font-size: 14px;
-    line-height: 20px;
-    user-select: text;
   }
   .edited {
     color: var(--muted);

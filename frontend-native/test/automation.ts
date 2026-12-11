@@ -10,8 +10,9 @@ import { join } from "node:path";
 const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "oxicord-window-"));
 const fixture = join(dir, "timeline.jsonl");
 const original = await readFile("../crates/oxicord-native-bridge/examples/demo.jsonl", "utf8");
+const markdown = JSON.stringify({ event: "MESSAGE_CREATE", data: { id: "605", channel_id: "11", guild_id: "100", author: { id: "2", username: "ada", global_name: "Ada" }, content: "**bold** and *italic* and `code`", timestamp: "2026-12-09T12:05:00+00:00" } });
 const own = JSON.stringify({ event: "MESSAGE_CREATE", data: { id: "604", channel_id: "11", guild_id: "100", author: { id: "1", username: "you", global_name: "You" }, content: "my fixture message", timestamp: "2026-12-09T12:04:00+00:00" } });
-await writeFile(fixture, `${original.trimEnd()}\n${own}\n`);
+await writeFile(fixture, `${original.trimEnd()}\n${own}\n${markdown}\n`);
 
 let app: Awaited<ReturnType<typeof launch>> | undefined;
 try {
@@ -64,6 +65,11 @@ try {
       throw new Error(`edit did not apply: ${editedText}`);
     }
 
+    const rich = await app.getByTestId("message-605").textContent();
+    if (!rich.includes("bold") || !rich.includes("italic") || !rich.includes("code")) {
+      throw new Error(`markdown text missing: ${rich}`);
+    }
+
     await app.getByTestId("delete-604").click();
     await new Promise((resolve) => setTimeout(resolve, 250));
     if ((await app.getByTestId("message-604").count()) !== 0) {
@@ -71,7 +77,7 @@ try {
     }
   }
 
-  console.log("live window automation passed: guild, channel, home, DM, reconnect, send, reply, reaction, edit, delete");
+  console.log("live window automation passed: guild, channel, home, DM, reconnect, send, reply, reaction, edit, delete, markdown text");
 } finally {
   await app?.close();
   await rm(dir, { recursive: true, force: true });
