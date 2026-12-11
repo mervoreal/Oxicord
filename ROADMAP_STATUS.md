@@ -28,11 +28,17 @@
 - GPU/frame metrics and equivalent GPUI comparison.
 - Unread/search/presence beyond existing fixture behavior.
 
-## Stage B onward
+## Stage B: local infrastructure
 
-Not started. Stage A must pass before independent infrastructure, OAuth2, MLS/E2EE,
-storage, federation or deployment work. No credentials, live accounts or external
-services were used.
+**IN PROGRESS.** `crates/oxicord-server` now has an Axum/Tokio health,
+account and channel-message API, WebSocket broadcast and the initial PostgreSQL
+migration (`migrations/0001_init.sql`). Two server tests pass. PostgreSQL
+integration, durable delivery, invites/roles/quotas, OAuth2 mocks and multi-client
+replication are not implemented yet. No external service or credential was used.
+
+## Stages C-F
+
+Not started; they require the Stage B gate.
 
 ## Commands
 
