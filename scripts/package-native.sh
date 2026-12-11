@@ -27,6 +27,7 @@ export OXICORD_BRIDGE=host
 export OXICORD_NATIVE_HOST="$DIR/oxicord-native-host"
 export OXICORD_NATIVE_SCRIPT="$DIR/demo.jsonl"
 export OXICORD_NATIVE_FIXTURE="$DIR/demo.jsonl"
+export OXICORD_CONFIG_DIR="$DIR/user-config"
 exec "$DIR/oxicord-native" "$@"
 EOF
 chmod +x "$STAGE/run-oxcord.sh"

@@ -28,8 +28,10 @@
    passes without duplicate rows at 1,200, 10,000 and 50,000. The 50k anchor
    assertion still drifts and is not claimed; only its pagination and
    deduplication are verified.
-- Settings persistence/migration, attachment composer, unread/search/presence and
-  drafts are incomplete.
+- Host settings persistence now loads/saves an isolated JSON file and falls back
+  to defaults on invalid data (10 host tests pass). The Svelte settings UI is
+  still missing.
+- Attachment composer, unread/search/presence and drafts remain incomplete.
 - Actual KDE Wayland/AMD/Mesa window behavior is not verified; automation still stalls
   on Wayland. Xvfb is not Wayland evidence.
 - GPU/frame-time metrics and a comparable original-GPUI workload are unavailable.
