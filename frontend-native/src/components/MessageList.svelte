@@ -5,7 +5,21 @@
   import MessageRow from "./MessageRow.svelte";
   import type { ChannelView, MessageView as MessageRowMessage } from "../lib/types.ts";
 
-  let { channel, onReply }: { channel: ChannelView; onReply?: (message: MessageRowMessage) => void } = $props();
+  let {
+    channel,
+    meId = null,
+    onReply,
+    onEdit,
+    onDelete,
+    onReact
+  }: {
+    channel: ChannelView;
+    meId?: string | null;
+    onReply?: (message: MessageRowMessage) => void;
+    onEdit?: (message: MessageRowMessage) => void;
+    onDelete?: (message: MessageRowMessage) => void;
+    onReact?: (message: MessageRowMessage) => void;
+  } = $props();
 
   const isDm = $derived(channel.guildId === null);
   const history = $derived(historyState(channel));
@@ -29,7 +43,15 @@
           <div class="date-line"></div>
         </div>
       {:else}
-        <MessageRow message={row.message} grouped={row.grouped} {onReply} />
+        <MessageRow
+          message={row.message}
+          grouped={row.grouped}
+          {meId}
+          {onReply}
+          {onEdit}
+          {onDelete}
+          {onReact}
+        />
       {/if}
     {/each}
 

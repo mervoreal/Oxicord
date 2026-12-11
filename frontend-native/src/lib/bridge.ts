@@ -123,6 +123,43 @@ export class FixtureBridge implements SessionBridge {
     // `load_older` and waits for the next snapshot.
   }
 
+  editMessage(channelId: string, messageId: string, content: string): void {
+    const message = this.message(channelId, messageId);
+    if (!message) return;
+    message.content = content;
+    message.edited = new Date().toISOString();
+    this.emit();
+  }
+
+  deleteMessage(channelId: string, messageId: string): void {
+    const channel = findChannel(this.world, channelId);
+    const dm = findDm(this.world, channelId);
+    const messages = channel ? channel.messages : dm?.messages;
+    if (!messages) return;
+    const index = messages.findIndex((message) => message.id === messageId);
+    if (index >= 0) messages.splice(index, 1);
+    this.emit();
+  }
+
+  react(channelId: string, messageId: string, emoji: string): void {
+    const message = this.message(channelId, messageId);
+    if (!message) return;
+    const existing = message.reactions.find((reaction) => reaction.emoji === emoji);
+    if (existing) {
+      existing.count += 1;
+      existing.me = true;
+    } else {
+      message.reactions.push({ emoji, image: null, count: 1, me: true });
+    }
+    this.emit();
+  }
+
+  private message(channelId: string, messageId: string): MessageView | undefined {
+    const channel = findChannel(this.world, channelId);
+    const dm = findDm(this.world, channelId);
+    return (channel ? channel.messages : dm?.messages)?.find((message) => message.id === messageId);
+  }
+
   sendMessage(channelId: string, content: string, replyTo?: string): void {
     const text = content.trim();
     if (!text) return;

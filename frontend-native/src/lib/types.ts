@@ -197,5 +197,8 @@ export interface SessionBridge {
   selectChannel(channelId: string): void;
   loadOlder(channelId: string): void;
   sendMessage(channelId: string, content: string, replyTo?: string): void;
+  editMessage(channelId: string, messageId: string, content: string): void;
+  deleteMessage(channelId: string, messageId: string): void;
+  react(channelId: string, messageId: string, emoji: string): void;
   dispose?(): void | Promise<void>;
 }

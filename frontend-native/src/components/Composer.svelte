@@ -7,7 +7,10 @@
     readOnly = false,
     hint = "Enter sends. Fixture only, nothing leaves this process.",
     replyTo = null,
-    onCancelReply
+    onCancelReply,
+    editing = null,
+    onCancelEdit,
+    onEditSubmit
   }: {
     channel: ChannelView;
     onSend: (content: string) => void;
@@ -15,21 +18,34 @@
     hint?: string;
     replyTo?: { authorName: string; content: string } | null;
     onCancelReply?: () => void;
+    editing?: { content: string } | null;
+    onCancelEdit?: () => void;
+    onEditSubmit?: (content: string) => void;
   } = $props();
 
   let draft = $state("");
   const enabled = $derived(channel.canSend && !readOnly);
 
+  $effect(() => {
+    if (editing) draft = editing.content;
+  });
+
   function submit(value: string): void {
     const content = value.trim();
     if (!content || !enabled) return;
-    onSend(content);
+    if (editing && onEditSubmit) onEditSubmit(content);
+    else onSend(content);
     draft = "";
   }
 </script>
 
 <div class="composer">
-  {#if replyTo}
+  {#if editing}
+    <div class="reply-bar" testid="editing-bar">
+      <text class="reply-label">Editing message</text>
+      <button class="reply-cancel" onclick={() => onCancelEdit?.()}>Cancel</button>
+    </div>
+  {:else if replyTo}
     <div class="reply-bar">
       <text class="reply-label">Replying to {replyTo.authorName}</text>
       <button class="reply-cancel" onclick={() => onCancelReply?.()}>Cancel</button>

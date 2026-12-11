@@ -5,11 +5,19 @@
   let {
     message,
     grouped = false,
-    onReply
+    meId = null,
+    onReply,
+    onEdit,
+    onDelete,
+    onReact
   }: {
     message: MessageView;
     grouped?: boolean;
+    meId?: string | null;
     onReply?: (message: MessageView) => void;
+    onEdit?: (message: MessageView) => void;
+    onDelete?: (message: MessageView) => void;
+    onReact?: (message: MessageView) => void;
   } = $props();
 
   const AVATAR_COLORS = ["#5865f2", "#eb459e", "#23a55a", "#f0b232", "#f23f43", "#2ac3de"];
@@ -53,6 +61,15 @@
           <text class="time">{formatTime(message.timestamp)}</text>
           {#if onReply}
             <button class="reply-action" testid={`reply-${message.id}`} onclick={() => onReply?.(message)}>Reply</button>
+          {/if}
+          {#if onReact}
+            <button class="reply-action" testid={`react-${message.id}`} onclick={() => onReact?.(message)}>React</button>
+          {/if}
+          {#if meId === message.author.id && onEdit}
+            <button class="reply-action" testid={`edit-${message.id}`} onclick={() => onEdit?.(message)}>Edit</button>
+          {/if}
+          {#if meId === message.author.id && onDelete}
+            <button class="reply-action" testid={`delete-${message.id}`} onclick={() => onDelete?.(message)}>Delete</button>
           {/if}
           {#if message.pinned}
             <div class="pinned">PINNED</div>

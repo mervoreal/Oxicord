@@ -292,6 +292,27 @@ export class RustBridge implements SessionBridge {
     }
   }
 
+  editMessage(channelId: string, messageId: string, content: string): void {
+    if (!this.capabilities.sendMessages) return;
+    void this.requestSnapshot("editMessage", { channelId, messageId, content }).catch((error: unknown) => {
+      this.reportRequestError(error);
+    });
+  }
+
+  deleteMessage(channelId: string, messageId: string): void {
+    if (!this.capabilities.sendMessages) return;
+    void this.requestSnapshot("deleteMessage", { channelId, messageId }).catch((error: unknown) => {
+      this.reportRequestError(error);
+    });
+  }
+
+  react(channelId: string, messageId: string, emoji: string): void {
+    if (!this.capabilities.sendMessages) return;
+    void this.requestSnapshot("react", { channelId, messageId, emoji }).catch((error: unknown) => {
+      this.reportRequestError(error);
+    });
+  }
+
   private attach(child: ChildProcessWithoutNullStreams): void {
     child.stdout.setEncoding("utf8");
     createInterface({ input: child.stdout }).on("line", (line) => {

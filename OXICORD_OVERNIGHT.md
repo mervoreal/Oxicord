@@ -31,10 +31,11 @@ actions, no destructive Git operations.
   verification pending.
 - Fixture host supports local edit, delete and reaction commands with store
   updates and tests. They are not yet exposed as message actions in the UI.
-- A minimal gpuix-svelte probe window also timed out in the automation bounds
-  query, so the failure is an environment/renderer automation issue rather
-  than an Oxicord component. Native-window checks are blocked until the
-  desktop is less busy or the window is activated.
+- Native-window automation was restored by running it on an isolated Xvfb
+  display (`Xvfb :99`), avoiding Wayland window occlusion. The host fixture
+  window then passed guild/channel/home/DM navigation, date dividers, send,
+  reply and reaction. Edit/delete actions are backend-tested but not yet
+  exercised in the window.
 
 ## Verification commands
 

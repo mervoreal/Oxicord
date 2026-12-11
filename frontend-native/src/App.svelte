@@ -16,6 +16,7 @@
   // never captured as a non-reactive initial value.
   let live = $state<Snapshot | null>(null);
   let replyTo = $state<MessageView | null>(null);
+  let editing = $state<MessageView | null>(null);
   const snapshot = $derived(live ?? bridge.snapshot());
   const wide = media_query("(min-width: 1120px)");
   const channel = $derived(snapshot.selected);
@@ -54,6 +55,24 @@
   function reply(message: MessageView): void {
     replyTo = message;
   }
+
+  function edit(message: MessageView): void {
+    editing = message;
+  }
+
+  function remove(message: MessageView): void {
+    if (snapshot.selected) bridge.deleteMessage(snapshot.selected.id, message.id);
+  }
+
+  function react(message: MessageView): void {
+    if (snapshot.selected) bridge.react(snapshot.selected.id, message.id, "👍");
+  }
+
+  function submitEdit(content: string): void {
+    if (!snapshot.selected || !editing) return;
+    bridge.editMessage(snapshot.selected.id, editing.id, content);
+    editing = null;
+  }
 </script>
 
 <div class="app">
@@ -76,7 +95,14 @@
           <VoicePanel {channel} />
         {:else}
           <div class="chat-body">
-            <MessageList {channel} onReply={reply} />
+            <MessageList
+              {channel}
+              meId={snapshot.me?.id ?? null}
+              onReply={reply}
+              onEdit={edit}
+              onDelete={remove}
+              onReact={react}
+            />
             {#if wide.current && snapshot.members.length > 0}
               <MemberList members={snapshot.members} />
             {/if}
@@ -88,6 +114,9 @@
             hint={composerHint}
             {replyTo}
             onCancelReply={() => (replyTo = null)}
+            {editing}
+            onCancelEdit={() => (editing = null)}
+            onEditSubmit={submitEdit}
           />
         {/if}
       {:else}

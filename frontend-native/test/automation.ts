@@ -57,9 +57,12 @@ try {
     await app.getByTestId("composer-input").fill("native reply echo");
     await app.getByTestId("composer-send").click();
     await app.getByText("native reply echo").waitFor();
+
+    await app.getByTestId("react-501").click();
+    await app.getByText("👍").waitFor();
   }
 
-  console.log("live window automation passed: Rust guild, channel, home, DM, date dividers, composer send");
+  console.log("live window automation passed: guild, channel, home, DM, date dividers, send, reply, reaction");
 } finally {
   await app?.close();
   await rm(dir, { recursive: true, force: true });
