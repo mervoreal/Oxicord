@@ -50,9 +50,13 @@
   connected followed by reconnect sync, and full history after restarting all
   clients and the server.
 - The same end-to-end flow passes on PostgreSQL.
+- The real native window runs against the local server: reads history, sends
+  from the composer, receives a live message from a second client, and reloads
+  both messages after closing and relaunching the window.
 - Tests: `cargo test -p oxicord-server` (10 unit + 5 HTTP + PG-gated),
-  `cargo test -p oxicord-e2e --test stage_b` (file + PG-gated), host 10 + 4.
-- Command: `scripts/test-stage-b.sh`.
+  `cargo test -p oxicord-e2e --test stage_b` (file + PG-gated), host 10 + 4,
+  `bun run test:local-window` under Xvfb.
+- Commands: `scripts/test-stage-b.sh`, `bun run test:local-window`.
 
 ### Limits / next Stage B work
 

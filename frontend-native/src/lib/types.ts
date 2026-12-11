@@ -199,6 +199,8 @@ export interface BridgeCapabilities {
  */
 export interface SessionBridge {
   readonly kind: BridgeKind;
+  /** Short truthful description of where this state comes from. */
+  readonly sourceLabel?: string;
   readonly capabilities: BridgeCapabilities;
   snapshot(): Snapshot;
   subscribe(listener: (snapshot: Snapshot) => void): () => void;

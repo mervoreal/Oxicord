@@ -35,7 +35,7 @@
   const channel = $derived(snapshot.selected);
   const voice = $derived(channel?.kind === 2);
   const sourceLabel = $derived(
-    bridge.kind === "rust-jsonl" ? "RUST FIXTURE" : "LOCAL FIXTURE"
+    bridge.sourceLabel ?? (bridge.kind === "rust-jsonl" ? "RUST FIXTURE" : "LOCAL FIXTURE")
   );
   const composerHint = $derived(
     bridge.capabilities.sendMessages

@@ -9,6 +9,7 @@ import type { SessionBridge } from "./types.ts";
  * empty unless a live sign-in is explicitly authorized.
  */
 export function createDemoBridge(): SessionBridge {
+  if (process.env.OXICORD_NATIVE_LOCAL_URL) return createHostBridge(false);
   if (process.env.OXICORD_BRIDGE === "fixture") return createFixtureBridge();
   if (process.env.OXICORD_BRIDGE === "host") {
     return createHostBridge(process.env.OXICORD_NATIVE_LIVE === "1");

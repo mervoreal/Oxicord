@@ -54,6 +54,8 @@ export interface RustBridgeOptions {
   loadOlder?: boolean;
   /** Whether the sidecar accepts `sendMessage`. */
   sendMessages?: boolean;
+  /** Shown in the header so local-server state is never labeled as a fixture. */
+  sourceLabel?: string;
 }
 
 const PROTOCOL_VERSION = 1;
@@ -78,6 +80,11 @@ function candidates(relative: string): string[] {
 function readEnvPath(name: string): string | null {
   const value = process.env[name];
   return value ? resolve(value) : null;
+}
+
+function readEnvString(name: string): string | null {
+  const value = process.env[name]?.trim();
+  return value ? value : null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -143,6 +150,7 @@ function startingSnapshot(): Snapshot {
 
 export class RustBridge implements SessionBridge {
   readonly kind = "rust-jsonl" as const;
+  readonly sourceLabel: string;
   readonly capabilities: BridgeCapabilities = {
     sendMessages: false,
     loadOlder: false
@@ -177,6 +185,7 @@ export class RustBridge implements SessionBridge {
         : DEFAULT_REQUEST_TIMEOUT_MS;
     this.sidecar = options.sidecar ?? null;
     this.args = options.args ?? null;
+    this.sourceLabel = options.sourceLabel ?? "RUST FIXTURE";
     if (options.loadOlder) this.capabilities.loadOlder = true;
     if (options.sendMessages) this.capabilities.sendMessages = true;
     process.once("exit", this.onProcessExit);
@@ -684,6 +693,17 @@ export function createHostBridge(live = false): RustBridge {
     );
   }
   const script = readEnvPath("OXICORD_NATIVE_SCRIPT");
+  const local = readEnvString("OXICORD_NATIVE_LOCAL_URL");
+  if (local) {
+    const token = readEnvString("OXICORD_NATIVE_LOCAL_TOKEN");
+    return new RustBridge({
+      sidecar,
+      args: token ? ["--local", local, "--token", token] : ["--local", local],
+      loadOlder: true,
+      sendMessages: true,
+      sourceLabel: "OXICORD SERVER"
+    });
+  }
   return new RustBridge({
     sidecar,
     args: script
