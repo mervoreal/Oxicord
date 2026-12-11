@@ -8,10 +8,14 @@
 
 pub mod script;
 
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    fs,
+    path::PathBuf,
+};
 
 use async_channel::Sender;
-use oxicord_client_core::{Command, Event};
+use oxicord_client_core::{Command, Event, Settings};
 use oxicord_engine::view::{self, Phase, Snapshot};
 use oxicord_gateway::GatewayEvent;
 use oxicord_model::{Snowflake, gateway::DispatchEvent};
@@ -39,6 +43,8 @@ pub struct Request {
     pub message_id: Option<String>,
     #[serde(default)]
     pub emoji: Option<String>,
+    #[serde(default)]
+    pub settings: Option<Settings>,
 }
 
 #[derive(Debug, Serialize)]
@@ -54,6 +60,8 @@ pub struct Response {
     pub error: Option<ProtocolError>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closing: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settings: Option<Settings>,
 }
 
 #[derive(Debug, Serialize)]
@@ -67,6 +75,10 @@ pub struct ProtocolError {
 pub enum Push {
     Snapshot { protocol: u8, revision: u64, snapshot: Snapshot },
     Notice { protocol: u8, message: String },
+}
+
+fn settings_path() -> Option<PathBuf> {
+    std::env::var_os("OXICORD_CONFIG_DIR").map(|dir| PathBuf::from(dir).join("settings.json"))
 }
 
 fn parse_id(value: Option<&str>) -> Option<Snowflake> {
@@ -86,6 +98,8 @@ pub struct Host {
     commands: Sender<Command>,
     revision: u64,
     notice: Option<String>,
+    settings: Settings,
+    settings_path: Option<PathBuf>,
 }
 
 impl Host {
@@ -118,6 +132,8 @@ impl Host {
             commands,
             revision: 1,
             notice: None,
+            settings: Settings::default(),
+            settings_path: settings_path(),
         }
     }
 
@@ -154,6 +170,7 @@ impl Host {
             revision: Some(self.revision),
             error: None,
             closing: None,
+            settings: None,
         }
     }
 
@@ -166,6 +183,7 @@ impl Host {
             revision: Some(self.revision),
             error: Some(ProtocolError { code, message: message.into() }),
             closing: None,
+            settings: None,
         }
     }
 
@@ -173,6 +191,33 @@ impl Host {
         let id = request.id;
         match request.command.as_str() {
             "snapshot" => self.reply(id),
+            "getSettings" => {
+                let mut response = self.reply(id);
+                response.settings = Some(self.settings.clone());
+                response
+            }
+            "saveSettings" => {
+                let Some(settings) = request.settings else {
+                    return self.fail(id, "missingField", "saveSettings needs settings.");
+                };
+                if let Some(path) = &self.settings_path {
+                    if let Some(parent) = path.parent()
+                        && fs::create_dir_all(parent).is_err()
+                    {
+                        return self.fail(id, "settingsWrite", "Could not create the settings directory.");
+                    }
+                    let temporary = path.with_extension("json.tmp");
+                    if let Err(error) = fs::write(&temporary, serde_json::to_vec_pretty(&settings).unwrap_or_default())
+                        .and_then(|()| fs::rename(&temporary, path))
+                    {
+                        return self.fail(id, "settingsWrite", format!("Could not save settings: {error}"));
+                    }
+                }
+                self.settings = settings;
+                let mut response = self.reply(id);
+                response.settings = Some(self.settings.clone());
+                response
+            }
             "quit" => {
                 self.touch();
                 let mut response = self.reply(id);
@@ -445,6 +490,19 @@ impl Host {
         serde_json::from_value(value).ok()
     }
 
+    pub fn attach_settings(&mut self, path: PathBuf) {
+        self.settings_path = Some(path.clone());
+        if let Ok(text) = fs::read_to_string(&path)
+            && let Ok(settings) = serde_json::from_str(&text)
+        {
+            self.settings = settings;
+        }
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     fn channel_for(&self, requested: Option<&str>) -> Option<Snowflake> {
         requested
             .and_then(|value| value.parse().ok())
@@ -594,6 +652,7 @@ mod tests {
             reply_to: None,
             message_id: None,
             emoji: None,
+            settings: None,
         }
     }
 
@@ -636,6 +695,7 @@ mod tests {
             reply_to: None,
             message_id: None,
             emoji: None,
+            settings: None,
         });
         assert!(!response.ok);
         assert_eq!(response.error.unwrap().code, "liveDisabled");
@@ -655,6 +715,7 @@ mod tests {
             reply_to: None,
             message_id: None,
             emoji: None,
+            settings: None,
         });
         assert!(response.ok);
         assert!(matches!(commands.try_recv(), Ok(Command::Login(_))));
@@ -741,6 +802,7 @@ mod tests {
             reply_to: Some("501".into()),
             message_id: None,
             emoji: None,
+            settings: None,
         });
         assert!(response.ok, "{:?}", response.error.map(|error| error.message));
         let mut sent = false;
@@ -771,6 +833,7 @@ mod tests {
             reply_to: None,
             message_id: None,
             emoji: None,
+            settings: None,
         });
         assert!(!response.ok);
         assert_eq!(response.error.unwrap().code, "offline");
@@ -795,7 +858,7 @@ mod tests {
         let edit = host.handle(Request {
             id: Some(30), command: "editMessage".into(), guild_id: None, channel_id: None,
             token: None, content: Some("after".into()), reply_to: None,
-            message_id: Some("604".into()), emoji: None,
+            message_id: Some("604".into()), emoji: None, settings: None,
         });
         assert!(edit.ok);
         let snapshot = host.snapshot();
@@ -805,7 +868,7 @@ mod tests {
         let forbidden = host.handle(Request {
             id: Some(33), command: "editMessage".into(), guild_id: None, channel_id: None,
             token: None, content: Some("not mine".into()), reply_to: None,
-            message_id: Some("501".into()), emoji: None,
+            message_id: Some("501".into()), emoji: None, settings: None,
         });
         assert!(!forbidden.ok);
         assert_eq!(forbidden.error.unwrap().code, "forbidden");
@@ -813,7 +876,7 @@ mod tests {
         let react = host.handle(Request {
             id: Some(31), command: "react".into(), guild_id: None, channel_id: None,
             token: None, content: None, reply_to: None,
-            message_id: Some("501".into()), emoji: Some("ok".into()),
+            message_id: Some("501".into()), emoji: Some("ok".into()), settings: None,
         });
         assert!(react.ok);
         let snapshot = host.snapshot();
@@ -823,7 +886,7 @@ mod tests {
         let delete = host.handle(Request {
             id: Some(32), command: "deleteMessage".into(), guild_id: None, channel_id: None,
             token: None, content: None, reply_to: None,
-            message_id: Some("604".into()), emoji: None,
+            message_id: Some("604".into()), emoji: None, settings: None,
         });
         assert!(delete.ok);
         let snapshot = host.snapshot();
@@ -857,10 +920,44 @@ mod tests {
             reply_to: None,
             message_id: None,
             emoji: None,
+            settings: None,
         });
         assert!(response.ok);
         let selected = host.snapshot().selected.unwrap();
         assert_eq!(selected.messages.last().unwrap().content, "local echo");
+    }
+
+    #[test]
+    fn settings_persist_across_host_instances_and_bad_files_use_defaults() {
+        let directory = std::env::temp_dir().join(format!("oxicord-settings-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(&directory).unwrap();
+        let path = directory.join("settings.json");
+
+        let (tx, _commands) = async_channel::unbounded();
+        let mut host = Host::new(tx, false);
+        host.attach_settings(path.clone());
+        let mut settings = Settings::default();
+        settings.show_members = false;
+        let response = host.handle(Request {
+            id: Some(40), command: "saveSettings".into(), guild_id: None, channel_id: None,
+            token: None, content: None, reply_to: None, message_id: None, emoji: None,
+            settings: Some(settings),
+        });
+        assert!(response.ok, "{:?}", response.error.map(|error| error.message));
+        assert!(path.exists());
+
+        let (tx, _commands) = async_channel::unbounded();
+        let mut reloaded = Host::new(tx, false);
+        reloaded.attach_settings(path.clone());
+        assert!(!reloaded.settings().show_members);
+
+        fs::write(&path, b"not json").unwrap();
+        let (tx, _commands) = async_channel::unbounded();
+        let mut corrupt = Host::new(tx, false);
+        corrupt.attach_settings(path);
+        assert!(corrupt.settings().show_members);
+        let _ = fs::remove_dir_all(&directory);
     }
 
     #[test]

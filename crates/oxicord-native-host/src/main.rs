@@ -103,6 +103,7 @@ async fn run(
             reply_to: None,
             message_id: None,
             emoji: None,
+            settings: None,
         });
         if !response.ok {
             eprintln!("scripted login refused: {}", response.error.map(|error| error.message).unwrap_or_default());
@@ -177,6 +178,7 @@ fn handle_line(host: &mut Host, line: &str) -> (Response, bool) {
                         message: format!("Request is not JSON: {error}"),
                     }),
                     closing: None,
+                    settings: None,
                 },
                 false,
             );
@@ -200,6 +202,7 @@ fn handle_line(host: &mut Host, line: &str) -> (Response, bool) {
                     message: error.to_string(),
                 }),
                 closing: None,
+                settings: None,
             },
             false,
         ),
