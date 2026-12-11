@@ -85,6 +85,12 @@
       {#if channel}
         <ChatHeader {channel} memberCount={snapshot.members.length} {sourceLabel} />
 
+        {#if snapshot.connection === "reconnecting"}
+          <div class="banner" testid="connection-banner">
+            <text class="banner-text">Connection lost. Reconnecting...</text>
+          </div>
+        {/if}
+
         {#if snapshot.error}
           <div class="banner" testid="bridge-error">
             <text class="banner-text">{snapshot.error}</text>

@@ -16,10 +16,16 @@ await writeFile(fixture, `${original.trimEnd()}\n${own}\n`);
 let app: Awaited<ReturnType<typeof launch>> | undefined;
 try {
   app = await launch({ entry: "app.ts", bun: true, env: { OXICORD_NATIVE_FIXTURE: fixture, OXICORD_NATIVE_SCRIPT: fixture } });
-  await app.getByText("RUST FIXTURE").waitFor();
-  await app.getByTestId("message-501").waitFor();
+    await app.getByText("RUST FIXTURE").waitFor();
+    await app.getByTestId("message-501").waitFor();
+    await app.getByTestId("connection-banner").waitFor();
+  const reconnectDeadline = Date.now() + 12000;
+  while ((await app.getByTestId("connection-banner").count()) !== 0) {
+    if (Date.now() > reconnectDeadline) throw new Error("reconnect banner stayed visible");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
 
-  await app.getByTestId("channel-12").click();
+    await app.getByTestId("channel-12").click();
   await app.getByTestId("message-602").waitFor();
 
   await app.getByTestId("guild-home").click();
@@ -31,7 +37,7 @@ try {
   await app.getByTestId("guild-100").click();
   await app.getByTestId("channel-11").waitFor();
   await app.getByTestId("channel-11").click();
-  await app.getByTestId("message-501").waitFor();
+    await app.getByTestId("message-501").waitFor();
 
   if (process.env.OXICORD_BRIDGE === "host") {
     await app.getByTestId("composer-input").fill("native simulated send");
@@ -44,12 +50,12 @@ try {
     await app.getByTestId("composer-send").click();
     await app.getByText("native reply echo").waitFor();
 
-    await app.getByTestId("react-501").click();
+      await app.getByTestId("react-501").click();
     await app.getByText("👍").waitFor();
 
     await app.getByTestId("message-scroller").wheel(0, 500);
     await new Promise((resolve) => setTimeout(resolve, 100));
-    await app.getByTestId("edit-604").click();
+      await app.getByTestId("edit-604").click();
     await app.getByTestId("editing-bar").waitFor();
     await app.getByTestId("composer-input").fill("fixture message edited");
     await app.getByTestId("composer-send").click();
@@ -65,7 +71,7 @@ try {
     }
   }
 
-  console.log("live window automation passed: guild, channel, home, DM, send, reply, reaction, edit, delete");
+  console.log("live window automation passed: guild, channel, home, DM, reconnect, send, reply, reaction, edit, delete");
 } finally {
   await app?.close();
   await rm(dir, { recursive: true, force: true });

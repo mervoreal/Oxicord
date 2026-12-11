@@ -104,6 +104,17 @@ impl Script {
                                         DispatchEvent::MessageCreate(Box::new(message)),
                                     )));
                                 }
+                                let reconnect = events.clone();
+                                std::thread::spawn(move || {
+                                    std::thread::sleep(std::time::Duration::from_millis(1500));
+                                    let _ = reconnect.try_send(Event::Gateway(GatewayEvent::State(
+                                        oxicord_gateway::ConnectionState::Reconnecting { attempt: 1 },
+                                    )));
+                                    std::thread::sleep(std::time::Duration::from_millis(4000));
+                                    let _ = reconnect.try_send(Event::Gateway(GatewayEvent::State(
+                                        oxicord_gateway::ConnectionState::Connected,
+                                    )));
+                                });
                             }
                         }
                         Command::Logout => {
