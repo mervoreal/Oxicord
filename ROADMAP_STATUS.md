@@ -23,8 +23,11 @@
 
 ### Mandatory gaps
 
-- Stable scroll anchoring during prepend is not implemented; a local Scroller anchor
-  experiment moved the anchor by about 2.4k px and was reverted. No false claim.
+- Stable scroll anchoring during prepend remains unimplemented. Three attempts
+  were made and reverted: Scroller height-delta correction left a 34 px error;
+  a direct native scroll container with content-height correction moved the
+  anchor by 2434 px; a measured-bounds correction also missed. The last good
+  pagination build is restored. Pagination itself passes at 50k.
 - Settings persistence/migration, attachment composer, unread/search/presence and
   drafts are incomplete.
 - Actual KDE Wayland/AMD/Mesa window behavior is not verified; automation still stalls
