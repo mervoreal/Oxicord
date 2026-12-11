@@ -16,6 +16,7 @@ use oxicord_native_host::{Host, Push, Request, Response};use tokio::sync::Mutex;
 fn main() {
     let mut live = false;
     let mut fixture = None;
+    let mut script = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -26,6 +27,13 @@ fn main() {
                     std::process::exit(2);
                 };
                 fixture = Some(path);
+            }
+            "--script" => {
+                let Some(path) = args.next() else {
+                    eprintln!("--script needs a path");
+                    std::process::exit(2);
+                };
+                script = Some(path);
             }
             "-h" | "--help" => {
                 print!("{}", help());
@@ -42,14 +50,32 @@ fn main() {
         .enable_all()
         .build()
         .expect("failed to start the host runtime");
-    if let Err(error) = runtime.block_on(run(live, fixture)) {
+    if let Err(error) = runtime.block_on(run(live, fixture, script)) {
         eprintln!("oxicord-native-host: {error}");
         std::process::exit(2);
     }
 }
 
-async fn run(live: bool, fixture: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
-    let backend = oxicord_session_executor::start();
+async fn run(
+    live: bool,
+    fixture: Option<String>,
+    script_path: Option<String>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let scripted = script_path.is_some();
+    let (commands, events) = match script_path {
+        Some(path) => {
+            let script = oxicord_native_host::script::Script::load(&path)?;
+            let (commands, command_rx) = async_channel::unbounded();
+            let (event_tx, events) = async_channel::unbounded();
+            script.spawn(command_rx, event_tx);
+            eprintln!("scripted executor loaded from {path}");
+            (commands, events)
+        }
+        None => {
+            let backend = oxicord_session_executor::start();
+            (backend.commands, backend.events)
+        }
+    };
     let (request_tx, requests) = async_channel::unbounded();
     std::thread::Builder::new()
         .name("native-host-stdin".into())
@@ -62,10 +88,26 @@ async fn run(live: bool, fixture: Option<String>) -> Result<(), Box<dyn std::err
             let mut bridge = oxicord_native_bridge::Bridge::new();
             let count = bridge.load_fixture(&path)?;
             eprintln!("loaded {count} fixture records from {path}");
-            Host::from_fixture(backend.commands.clone(), bridge.into_store())
+            Host::from_fixture(commands.clone(), bridge.into_store())
         }
-        None => Host::new(backend.commands.clone(), live),
+        None => Host::new(commands.clone(), live || scripted),
     };
+    if scripted {
+        let response = host.handle(Request {
+            id: None,
+            command: "login".into(),
+            guild_id: None,
+            channel_id: None,
+            token: Some("scripted".into()),
+            content: None,
+            reply_to: None,
+            message_id: None,
+            emoji: None,
+        });
+        if !response.ok {
+            eprintln!("scripted login refused: {}", response.error.map(|error| error.message).unwrap_or_default());
+        }
+    }
 
     loop {
         tokio::select! {
@@ -74,11 +116,11 @@ async fn run(live: bool, fixture: Option<String>) -> Result<(), Box<dyn std::err
                 let (response, closing) = handle_line(&mut host, &line);
                 write(&out, &response).await?;
                 if closing {
-                    let _ = backend.commands.try_send(oxicord_client_core::Command::Logout);
+                    let _ = commands.try_send(oxicord_client_core::Command::Logout);
                     break;
                 }
             }
-            event = backend.events.recv() => {
+            event = events.recv() => {
                 let Ok(event) = event else { break };
                 if host.apply_event(event) {
                     let revision = host.revision();

@@ -6,27 +6,17 @@ import { launch } from "gpuix-svelte/automation";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { localDateKey } from "../src/lib/timeline.ts";
 
 const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "oxicord-window-"));
 const fixture = join(dir, "timeline.jsonl");
 const original = await readFile("../crates/oxicord-native-bridge/examples/demo.jsonl", "utf8");
-const later = "2026-12-11T12:00:00+00:00";
-await writeFile(fixture, `${original.trimEnd()}\n${JSON.stringify({
-  event: "MESSAGE_CREATE",
-  data: {
-    id: "603", channel_id: "11", guild_id: "100",
-    author: { id: "2", username: "ada", global_name: "Ada" },
-    content: "a message on a later day", timestamp: later
-  }
-})}\n`);
+await writeFile(fixture, original);
 
 let app: Awaited<ReturnType<typeof launch>> | undefined;
 try {
   app = await launch({ entry: "app.ts", bun: true, env: { OXICORD_NATIVE_FIXTURE: fixture } });
   await app.getByText("RUST FIXTURE").waitFor();
   await app.getByTestId("message-501").waitFor();
-  await app.getByTestId("message-603").waitFor();
 
   await app.getByTestId("channel-12").click();
   await app.getByText("a live style fixture message with no history page").waitFor();

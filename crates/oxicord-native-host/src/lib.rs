@@ -6,6 +6,8 @@
 //!
 //! Live sign-in is refused unless the process is started with `--live`.
 
+pub mod script;
+
 use std::collections::HashSet;
 
 use async_channel::Sender;
@@ -509,7 +511,28 @@ impl Host {
     }
 
     fn apply_dispatch(&mut self, dispatch: DispatchEvent) {
+        let ready = matches!(dispatch, DispatchEvent::Ready(_));
         self.store.apply(dispatch);
+        if ready && self.selected.is_none() {
+            let first_guild = self.store.guilds().next().map(|guild| guild.id);
+            if let Some(guild) = first_guild {
+                self.selected_guild = Some(guild);
+                let first_channel = self
+                    .store
+                    .channel_groups(guild)
+                    .into_iter()
+                    .flat_map(|group| group.channels)
+                    .find(|channel| channel.kind.has_messages())
+                    .map(|channel| channel.id);
+                if let Some(channel) = first_channel {
+                    self.selected = Some(channel);
+                    self.store.open_channel(channel);
+                    if self.live_enabled {
+                        self.request_history(channel, None);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -687,16 +710,19 @@ mod tests {
             emoji: None,
         });
         assert!(response.ok, "{:?}", response.error.map(|error| error.message));
-        match commands.try_recv() {
-            Ok(Command::SendMessage { channel, guild, content, reply_to, files, stickers, ping_reply, .. }) => {
+        let mut sent = false;
+        while let Ok(command) = commands.try_recv() {
+            if let Command::SendMessage { channel, guild, content, reply_to, files, stickers, ping_reply, .. } = command {
                 assert_eq!(channel, Snowflake(11));
                 assert_eq!(guild, Some(Snowflake(100)));
                 assert_eq!(content, "hello from the native host");
                 assert_eq!(reply_to, Some(Snowflake(501)));
                 assert!(files.is_empty() && stickers.is_empty() && ping_reply);
+                sent = true;
+                break;
             }
-            other => panic!("unexpected command: {other:?}"),
         }
+        assert!(sent, "send command was not forwarded");
     }
 
     #[test]

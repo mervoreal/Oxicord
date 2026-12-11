@@ -538,7 +538,11 @@ export class RustBridge implements SessionBridge {
         if (revision < this.lastRevision) return;
         this.lastRevision = revision;
       }
-      this.applySnapshot(frame.snapshot as unknown as Snapshot);
+      const snapshot = frame.snapshot as unknown as Snapshot;
+      this.applySnapshot(snapshot);
+      if (!this.commanded && snapshot.status === "ready" && !snapshot.selected) {
+        void this.bootstrap(snapshot).catch((error: unknown) => this.reportRequestError(error));
+      }
       return;
     }
     if (frame.event === "notice" && typeof frame.message === "string") {
@@ -648,10 +652,15 @@ export function createHostBridge(live = false): RustBridge {
       'Native host not found. Build it with "cargo build -p oxicord-native-host" or set OXICORD_NATIVE_HOST.'
     );
   }
+  const script = readEnvPath("OXICORD_NATIVE_SCRIPT");
   return new RustBridge({
     sidecar,
-    args: live ? ["--live"] : ["--fixture", findFixture()],
-    loadOlder: live,
+    args: script
+      ? ["--script", script]
+      : live
+        ? ["--live"]
+        : ["--fixture", findFixture()],
+    loadOlder: live || script !== null,
     sendMessages: true
   });
 }

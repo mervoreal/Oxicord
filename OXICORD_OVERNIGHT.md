@@ -30,7 +30,13 @@ actions, no destructive Git operations.
   Treat the latest reply interaction as compile/typecheck verified but window
   verification pending.
 - Fixture host supports local edit, delete and reaction commands with store
-  updates and tests. They are not yet exposed as message actions in the UI.
+  updates and tests. Reply, send and reaction are window-verified; edit and
+  delete are backend-tested.
+- `oxicord-native-host --script <fixture>` runs a deterministic executor over
+  the real `Command`/`Event` values. A process test verifies login, READY,
+  auto-selection, history and a scripted send response. The Svelte transport
+  can select this mode with `OXICORD_NATIVE_SCRIPT`, but that UI mode did not
+  reach the first message in the native window and is not claimed verified.
 - Native-window automation runs on an isolated Xvfb display (`Xvfb :99`).
   The host fixture window passed guild/channel/home/DM navigation, send,
   reply and reaction. Edit/delete actions are backend-tested but not yet
