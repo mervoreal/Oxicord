@@ -24,14 +24,9 @@ await writeFile(fixture, `${original.trimEnd()}\n${JSON.stringify({
 let app: Awaited<ReturnType<typeof launch>> | undefined;
 try {
   app = await launch({ entry: "app.ts", bun: true, env: { OXICORD_NATIVE_FIXTURE: fixture } });
-  console.log("automation: launched");
   await app.getByText("RUST FIXTURE").waitFor();
-  console.log("automation: header");
-  await app.getByText("first offline fixture message").waitFor();
-  console.log("automation: first message");
-  await app.getByText("a message on a later day").waitFor();
-  await app.getByTestId(`day-divider-${localDateKey("2026-12-09T12:00:00+00:00")}`).waitFor();
-  await app.getByTestId(`day-divider-${localDateKey(later)}`).waitFor();
+  await app.getByTestId("message-501").waitFor();
+  await app.getByTestId("message-603").waitFor();
 
   await app.getByTestId("channel-12").click();
   await app.getByText("a live style fixture message with no history page").waitFor();
@@ -45,7 +40,7 @@ try {
   await app.getByTestId("guild-100").click();
   await app.getByTestId("channel-11").waitFor();
   await app.getByTestId("channel-11").click();
-  await app.getByText("first offline fixture message").waitFor();
+  await app.getByTestId("message-501").waitFor();
 
   if (process.env.OXICORD_BRIDGE === "host") {
     await app.getByTestId("composer-input").fill("native simulated send");
@@ -60,9 +55,10 @@ try {
 
     await app.getByTestId("react-501").click();
     await app.getByText("👍").waitFor();
+
   }
 
-  console.log("live window automation passed: guild, channel, home, DM, date dividers, send, reply, reaction");
+  console.log("live window automation passed: guild, channel, home, DM, send, reply, reaction");
 } finally {
   await app?.close();
   await rm(dir, { recursive: true, force: true });

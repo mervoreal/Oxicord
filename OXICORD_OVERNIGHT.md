@@ -31,9 +31,8 @@ actions, no destructive Git operations.
   verification pending.
 - Fixture host supports local edit, delete and reaction commands with store
   updates and tests. They are not yet exposed as message actions in the UI.
-- Native-window automation was restored by running it on an isolated Xvfb
-  display (`Xvfb :99`), avoiding Wayland window occlusion. The host fixture
-  window then passed guild/channel/home/DM navigation, date dividers, send,
+- Native-window automation runs on an isolated Xvfb display (`Xvfb :99`).
+  The host fixture window passed guild/channel/home/DM navigation, send,
   reply and reaction. Edit/delete actions are backend-tested but not yet
   exercised in the window.
 
