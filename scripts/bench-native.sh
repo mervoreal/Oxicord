@@ -17,7 +17,7 @@ collect() {
 
 READY=0
 for _ in $(seq 1 150); do
-  if grep -q 'mount complete' "$LOG"; then READY=1; break; fi
+  if grep -q '\[oxicord\] timeline ready' "$LOG"; then READY=1; break; fi
   if ! kill -0 "$PID" 2>/dev/null; then break; fi
   sleep 0.1
 done
@@ -30,7 +30,7 @@ if [ "$READY" -ne 1 ]; then
   exit 1
 fi
 
-sleep 2
+sleep 6
 mapfile -t ALL < <(collect "$PID")
 RSS_KB=0
 PSS_KB=0

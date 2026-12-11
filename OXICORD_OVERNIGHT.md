@@ -64,7 +64,8 @@ PATH="$HOME/.bun/bin:$PATH" OXICORD_BRIDGE=host bun run test:window
   checks passed at 1,200, 10,000 and 50,000 fixture messages, with no duplicate
   rows after prepending. Stable scroll anchoring is not yet automated.
 - Package: `dist/oxicord-native-linux-x64` (177 MB) contains the Bun app, a
-  23 MB release host, the fixture and `run-oxcord.sh`. It mounted outside the
-  repository under Xvfb. Bench: 419 ms to mount, 223 MB tree RSS / 137 MB
-  PSS at idle. Wayland production and frame/GPU metrics are not measured.
+  23 MB release host, the fixture, `run-oxcord.sh` and `BUILD_INFO.txt`.
+  A clean-directory launch mounted under Xvfb. Bench: 421 ms to usable first
+  timeline, 241 MB tree RSS / 201 MB PSS after reconnect settles. Wayland
+  production and frame/GPU metrics are not measured.
 - Packaging for the Bun frontend plus Rust host is not implemented.

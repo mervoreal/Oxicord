@@ -9,19 +9,17 @@ OUT="$ROOT/dist/oxicord-native-linux-x64"
 BUN="${BUN:-$HOME/.bun/bin/bun}"
 
 cd "$ROOT"
-if [ -z "${HOST_BIN:-}" ]; then
-  cargo build --release -p oxicord-native-host --offline
-  HOST_BIN="target/release/oxicord-native-host"
-fi
-(cd frontend-native && PATH="$(dirname "$BUN"):$PATH" "$BUN" run build)
+cargo build --release --locked -p oxicord-native-host --offline
+(cd frontend-native && PATH="$(dirname "$BUN"):$PATH" "$BUN" install --frozen-lockfile >/dev/null && PATH="$(dirname "$BUN"):$PATH" "$BUN" run build)
 
-rm -rf "$OUT"
-mkdir -p "$OUT"
-cp frontend-native/dist/oxicord-native "$OUT/oxicord-native"
-cp "$HOST_BIN" "$OUT/oxicord-native-host"
-cp crates/oxicord-native-bridge/examples/demo.jsonl "$OUT/demo.jsonl"
+STAGE="$(mktemp -d "$ROOT/dist/.oxicord-native.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+cp frontend-native/dist/oxicord-native "$STAGE/oxicord-native"
+cp target/release/oxicord-native-host "$STAGE/oxicord-native-host"
+cp crates/oxicord-native-bridge/examples/demo.jsonl "$STAGE/demo.jsonl"
+file "$STAGE/oxicord-native-host" | grep -q 'with debug_info' && { echo "debug host refused" >&2; exit 1; } || true
 
-cat > "$OUT/run-oxcord.sh" <<'EOF'
+cat > "$STAGE/run-oxcord.sh" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -31,14 +29,24 @@ export OXICORD_NATIVE_SCRIPT="$DIR/demo.jsonl"
 export OXICORD_NATIVE_FIXTURE="$DIR/demo.jsonl"
 exec "$DIR/oxicord-native" "$@"
 EOF
-chmod +x "$OUT/run-oxcord.sh"
+chmod +x "$STAGE/run-oxcord.sh"
 
-cat > "$OUT/README.txt" <<'EOF'
+cat > "$STAGE/README.txt" <<'EOF'
 Oxicord native offline package
 Run ./run-oxcord.sh.
 This package uses the deterministic fixture host, not a Discord account.
 Live sign-in and external services are disabled.
 EOF
 
+{
+  echo "commit=$(git -C "$ROOT" rev-parse HEAD)"
+  echo "profile=release"
+  echo "bun=$("$BUN" --version)"
+  (cd "$STAGE" && sha256sum oxicord-native oxicord-native-host demo.jsonl)
+} > "$STAGE/BUILD_INFO.txt"
+
+rm -rf "$OUT"
+mv "$STAGE" "$OUT"
+trap - EXIT
 echo "package: $OUT"
 ls -lh "$OUT"

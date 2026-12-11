@@ -30,6 +30,14 @@
       : "Read-only offline Rust sidecar. Message writes are not implemented."
   );
 
+  let readyLogged = false;
+  $effect(() => {
+    if (!readyLogged && snapshot.selected && snapshot.selected.messages.length > 0) {
+      readyLogged = true;
+      console.log("[oxicord] timeline ready");
+    }
+  });
+
   onMount(() => {
     live = bridge.snapshot();
     const stop = bridge.subscribe((next) => {
