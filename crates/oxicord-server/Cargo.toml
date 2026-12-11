@@ -4,11 +4,27 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[lib]
+name = "oxicord_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "oxicord-server"
+path = "src/main.rs"
+
 [dependencies]
 axum = { version = "0.7", features = ["ws"] }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "net", "sync", "time", "signal"] }
 serde.workspace = true
 serde_json.workspace = true
 futures-util.workspace = true
+async-trait = "0.1"
+argon2 = "0.5"
+sha2 = "0.10"
+base64.workspace = true
+getrandom.workspace = true
+tokio-postgres = "0.7"
+
 [dev-dependencies]
 tower = { version = "0.5", features = ["util"] }
+reqwest = { workspace = true, features = ["json"] }

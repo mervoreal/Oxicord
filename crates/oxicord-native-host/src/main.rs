@@ -1,8 +1,11 @@
 //! JSON Lines host around `oxicord-session-executor`.
 //!
-//! It never starts a session unless both `--live` is passed and a `login`
-//! request arrives. Without `--live`, login is refused and the process only
-//! answers snapshot/navigation requests against an empty session.
+//! It never starts a Discord session unless both `--live` is passed and a
+//! `login` request arrives. Without `--live`, login is refused and the process
+//! only answers snapshot/navigation requests against an empty session.
+//!
+//! `--local URL` selects Oxicord's own loopback server instead of Discord and
+//! reuses the same command/event host boundary.
 
 #![forbid(unsafe_code)]
 
@@ -11,12 +14,15 @@ use std::{
     sync::Arc,
 };
 
-use oxicord_native_host::{Host, Push, Request, Response};use tokio::sync::Mutex;
+use oxicord_native_host::{Host, Push, Request, Response};
+use tokio::sync::Mutex;
 
 fn main() {
     let mut live = false;
     let mut fixture = None;
     let mut script = None;
+    let mut local = None;
+    let mut token = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -35,6 +41,24 @@ fn main() {
                 };
                 script = Some(path);
             }
+            "--local" => {
+                let Some(url) = args.next() else {
+                    eprintln!("--local needs a URL");
+                    std::process::exit(2);
+                };
+                if !is_loopback(&url) {
+                    eprintln!("--local only accepts a loopback http URL, not {url}");
+                    std::process::exit(2);
+                }
+                local = Some(url);
+            }
+            "--token" => {
+                let Some(value) = args.next() else {
+                    eprintln!("--token needs a value");
+                    std::process::exit(2);
+                };
+                token = Some(value);
+            }
             "-h" | "--help" => {
                 print!("{}", help());
                 return;
@@ -50,7 +74,12 @@ fn main() {
         .enable_all()
         .build()
         .expect("failed to start the host runtime");
-    if let Err(error) = runtime.block_on(run(live, fixture, script)) {
+    if local.is_some() && script.is_some() {
+        eprintln!("--local and --script are mutually exclusive");
+        std::process::exit(2);
+    }
+    let token = token.or_else(|| std::env::var("OXICORD_LOCAL_TOKEN").ok());
+    if let Err(error) = runtime.block_on(run(live, fixture, script, local, token)) {
         eprintln!("oxicord-native-host: {error}");
         std::process::exit(2);
     }
@@ -60,10 +89,13 @@ async fn run(
     live: bool,
     fixture: Option<String>,
     script_path: Option<String>,
+    local: Option<String>,
+    token: Option<String>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let scripted = script_path.is_some();
-    let (commands, events) = match script_path {
-        Some(path) => {
+    let local_mode = local.is_some();
+    let (commands, events) = match (script_path, local) {
+        (Some(path), _) => {
             let script = oxicord_native_host::script::Script::load(&path)?;
             let (commands, command_rx) = async_channel::unbounded();
             let (event_tx, events) = async_channel::unbounded();
@@ -71,7 +103,12 @@ async fn run(
             eprintln!("scripted executor loaded from {path}");
             (commands, events)
         }
-        None => {
+        (None, Some(url)) => {
+            let backend = oxicord_local_provider::start(url.clone());
+            eprintln!("local provider connected to {url}");
+            (backend.commands, backend.events)
+        }
+        (None, None) => {
             let backend = oxicord_session_executor::start();
             (backend.commands, backend.events)
         }
@@ -90,15 +127,15 @@ async fn run(
             eprintln!("loaded {count} fixture records from {path}");
             Host::from_fixture(commands.clone(), bridge.into_store())
         }
-        None => Host::new(commands.clone(), live || scripted),
+        None => Host::new(commands.clone(), live || scripted || local_mode),
     };
-    if scripted {
+    if scripted || (local_mode && token.is_some()) {
         let response = host.handle(Request {
             id: None,
             command: "login".into(),
             guild_id: None,
             channel_id: None,
-            token: Some("scripted".into()),
+            token: Some(token.clone().unwrap_or_else(|| "scripted".into())),
             content: None,
             reply_to: None,
             message_id: None,
@@ -106,7 +143,7 @@ async fn run(
             settings: None,
         });
         if !response.ok {
-            eprintln!("scripted login refused: {}", response.error.map(|error| error.message).unwrap_or_default());
+            eprintln!("login refused: {}", response.error.map(|error| error.message).unwrap_or_default());
         }
     }
 
@@ -216,11 +253,29 @@ async fn write(out: &Arc<Mutex<io::Stdout>>, value: &impl serde::Serialize) -> i
     out.flush()
 }
 
+fn is_loopback(url: &str) -> bool {
+    let Some(rest) = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let host = rest.split('/').next().unwrap_or_default();
+    host == "127.0.0.1"
+        || host.starts_with("127.0.0.1:")
+        || host == "localhost"
+        || host.starts_with("localhost:")
+        || host.starts_with("[::1]")
+}
+
 fn help() -> &'static str {
     "\
 oxicord-native-host - JSON Lines host for the native Oxicord frontend
 
-Without --live, sign-in is refused and the process never opens a session.
+Without --live, Discord sign-in is refused and the process never opens a
+session. --local URL selects Oxicord's own loopback server and reuses the same
+host boundary; --token supplies its bearer token (or OXICORD_LOCAL_TOKEN).
+
 Commands: snapshot, selectGuild, selectChannel, loadOlder, login, logout, quit.
 "
 }

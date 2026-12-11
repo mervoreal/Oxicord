@@ -1,0 +1,11 @@
+[package]
+name = "oxicord-e2e"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dev-dependencies]
+reqwest.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "sync", "process", "net"] }
+serde_json.workspace = true
+base64.workspace = true

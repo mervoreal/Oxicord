@@ -1,18 +1,70 @@
-CREATE TABLE accounts (
+-- Oxicord local server schema.
+-- Payloads are opaque client bytes so a future E2EE envelope is a format
+-- change, not a storage change.
+
+CREATE TABLE IF NOT EXISTS accounts (
     id BIGSERIAL PRIMARY KEY,
     username TEXT NOT NULL UNIQUE,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    password_hash TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'oxicord',
+    created_at BIGINT NOT NULL
 );
-CREATE TABLE channels (
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    created_at BIGINT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS guilds (
     id BIGSERIAL PRIMARY KEY,
     name TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    owner_id BIGINT NOT NULL REFERENCES accounts(id),
+    provider TEXT NOT NULL DEFAULT 'oxicord',
+    created_at BIGINT NOT NULL
 );
-CREATE TABLE messages (
+
+CREATE TABLE IF NOT EXISTS memberships (
+    guild_id BIGINT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    account_id BIGINT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (guild_id, account_id)
+);
+
+CREATE TABLE IF NOT EXISTS channels (
     id BIGSERIAL PRIMARY KEY,
-    channel_id BIGINT NOT NULL REFERENCES channels(id),
-    author_id BIGINT NOT NULL REFERENCES accounts(id),
-    body TEXT NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    guild_id BIGINT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    readonly BOOLEAN NOT NULL DEFAULT false,
+    provider TEXT NOT NULL DEFAULT 'oxicord',
+    created_at BIGINT NOT NULL
 );
-CREATE INDEX messages_channel_id_id ON messages (channel_id, id);
+
+CREATE TABLE IF NOT EXISTS invites (
+    code TEXT PRIMARY KEY,
+    guild_id BIGINT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    created_by BIGINT NOT NULL REFERENCES accounts(id),
+    max_uses BIGINT NOT NULL DEFAULT 0,
+    uses BIGINT NOT NULL DEFAULT 0,
+    expires_at BIGINT,
+    channel_id BIGINT,
+    provider TEXT NOT NULL DEFAULT 'oxicord'
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id BIGSERIAL PRIMARY KEY,
+    channel_id BIGINT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    guild_id BIGINT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,
+    author_id BIGINT NOT NULL REFERENCES accounts(id),
+    provider TEXT NOT NULL DEFAULT 'oxicord',
+    nonce TEXT NOT NULL,
+    payload BYTEA NOT NULL,
+    payload_encoding TEXT NOT NULL DEFAULT 'base64',
+    created_at BIGINT NOT NULL,
+    UNIQUE (channel_id, author_id, nonce)
+);
+
+CREATE INDEX IF NOT EXISTS messages_channel_id_id ON messages (channel_id, id);
+CREATE INDEX IF NOT EXISTS memberships_account ON memberships (account_id);

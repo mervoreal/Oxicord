@@ -1,0 +1,19 @@
+[package]
+name = "oxicord-local-provider"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+oxicord-client-core = { path = "../oxicord-client-core" }
+oxicord-model = { path = "../oxicord-model" }
+oxicord-gateway = { path = "../oxicord-gateway" }
+async-channel.workspace = true
+tokio = { workspace = true, features = ["rt", "macros", "time", "sync", "net"] }
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+chrono.workspace = true
+getrandom.workspace = true

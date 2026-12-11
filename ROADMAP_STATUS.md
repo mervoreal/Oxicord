@@ -30,12 +30,43 @@
 
 ## Stage B: local infrastructure
 
-**IN PROGRESS.** `crates/oxicord-server` now has an Axum/Tokio health,
-account and channel-message API, WebSocket broadcast and the initial PostgreSQL
-migration (`migrations/0001_init.sql`). Two server tests pass. PostgreSQL
-integration, durable delivery, invites/roles/quotas, OAuth2 mocks and multi-client
-replication are not implemented yet. No external service or credential was used.
+**Verdict: PASS (offline local server).**
 
+### Verified
+
+- `crates/oxicord-server`: Axum/Tokio API with registration/login, hashed
+  Argon2 passwords, hashed bearer sessions, guilds, channels, owner/admin/member
+  roles, invite codes with use/expiry limits, read-only channels and explicit
+  authorization checks.
+- Message storage is opaque base64 bytes in PostgreSQL `BYTEA` or the fsynced
+  JSONL file store. The server never parses payloads.
+- Durable delivery: monotonic message ids, newest-first history pages, `after`
+  sync pages, per-(channel,author,nonce) deduplication, WebSocket broadcast.
+- PostgreSQL 16 integration verified against a disposable local container:
+  migrations, register, messages and persistence across a server restart.
+- Two independent `oxicord-native-host` processes talk through the real server:
+  live delivery both ways, 60-message pagination with no duplicates, read-only
+  refusal surfaced in the host, message deduplication, server restart while
+  connected followed by reconnect sync, and full history after restarting all
+  clients and the server.
+- The same end-to-end flow passes on PostgreSQL.
+- Tests: `cargo test -p oxicord-server` (10 unit + 5 HTTP + PG-gated),
+  `cargo test -p oxicord-e2e --test stage_b` (file + PG-gated), host 10 + 4.
+- Command: `scripts/test-stage-b.sh`.
+
+### Limits / next Stage B work
+
+- OAuth2/passkey provider mocks, quotas, edit/delete/reaction operations and
+  multi-device token management are not implemented yet.
+- The local adapter supports text send, history, live delivery and reconnect
+  sync; other Discord-shaped actions report that they are unavailable.
+- Payload format is application-defined text today but already opaque to the
+  server, so Stage C can replace it without a storage migration.
+
+## Stages C-F
+
+Not started; they require the Stage B gate. Stage B server work may continue in
+parallel with native UI wiring.
 ## Stages C-F
 
 Not started; they require the Stage B gate.

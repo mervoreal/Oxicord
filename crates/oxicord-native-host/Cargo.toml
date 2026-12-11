@@ -11,6 +11,7 @@ oxicord-gateway.workspace = true
 oxicord-model.workspace = true
 oxicord-native-bridge.workspace = true
 oxicord-session-executor.workspace = true
+oxicord-local-provider = { path = "../oxicord-local-provider" }
 oxicord-store.workspace = true
 async-channel.workspace = true
 chrono.workspace = true
