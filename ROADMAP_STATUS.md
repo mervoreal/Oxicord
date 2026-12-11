@@ -12,8 +12,9 @@
 - Settings dialog over host get/save with XDG/portable config dir, atomic writes,
   validation, restart persistence and isolated test config.
 - Per-channel drafts and local sidebar search.
-- Pagination at 1,200/10,000/50,000 with deduplication; prepend anchoring
-  verified at 1,200 and 10,000. 50k anchor is tracked NONCRITICAL.
+- Pagination at 1,200/10,000/50,000 with deduplication. Prepend anchoring is
+  measured at 0.0px drift at 1,200, 10,000 and 50,000, including a 50,000
+  variable-height run; mounted rows stay bounded by the 50-row page.
 - Attachment composer: native picker, five-file limit, chips, remove, explicit
   upload-disabled error.
 - Package 177 MB, release host, atomic staging, BUILD_INFO, clean-directory
@@ -22,8 +23,8 @@
 
 ### Tracked noncritical / environment-limited
 
-- 50k prepend anchoring under variable-height/incoming stress.
-- Variable-height virtualization; mounted-row bounds.
+- Seam-row height changes can still move rows below the anchored message.
+- Mounted rows grow with each loaded page; there is no windowed virtual list.
 - Real KDE Wayland/AMD verification (Wayland automation still stalls).
 - GPU/frame metrics and equivalent GPUI comparison.
 - Unread/search/presence beyond existing fixture behavior.
@@ -53,7 +54,7 @@
 - The real native window runs against the local server: reads history, sends
   from the composer, receives a live message from a second client, and reloads
   both messages after closing and relaunching the window.
-- Tests: `cargo test -p oxicord-server` (10 unit + 5 HTTP + PG-gated),
+- Tests: `cargo test -p oxicord-server` (2 library + 11 HTTP + PG-gated),
   `cargo test -p oxicord-e2e --test stage_b` (file + PG-gated), host 10 + 4,
   `bun run test:local-window` under Xvfb.
 - Commands: `scripts/test-stage-b.sh`, `bun run test:local-window`.
@@ -67,13 +68,108 @@
 - Payload format is application-defined text today but already opaque to the
   server, so Stage C can replace it without a storage migration.
 
-## Stages C-F
+## Stage C: private messaging (classical MLS baseline)
 
-Not started; they require the Stage B gate. Stage B server work may continue in
-parallel with native UI wiring.
-## Stages C-F
+**Verdict: PASS for the local classical-MLS integration.** This is not a
+production security claim and not the final release suite.
 
-Not started; they require the Stage B gate.
+### Verified
+
+- `crates/oxicord-mls` wraps OpenMLS 0.8.3 with the
+  `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` suite and a passphrase-derived,
+  ChaCha20-Poly1305-sealed vault (Argon2id key derivation). Tests cover
+  two/three-member encryption, epoch gating, member removal, exact-ciphertext
+  replay rejection, channel-scoped groups and vault reopen.
+- MLS groups are per channel (`oxicord-channel-<id>`), not guild-wide.
+- Encrypted channels require explicit channel membership. Non-members cannot
+  see the channel in bootstrap, read/write messages, or fetch channel devices.
+- Devices register independently, publish an Ed25519 signing key, and a new
+  device is held pending until an already-authorized device approves it with a
+  signature over `approve-device:<device>:<code>`. Self-approval and
+  cross-account approval are rejected. The first device of an account is
+  auto-approved by the account bearer.
+- KeyPackages are reserved atomically per channel. A second channel receives a
+  conflict until the device rotates its package; rotation clears the
+  reservation.
+- Raw plaintext never reaches server storage: payloads are MLS control or
+  ciphertext. An unencrypted payload in an encrypted channel renders a rejection
+  placeholder, never text. Unknown payload versions/suites are rejected.
+- Decrypted history is cached only inside the vault, bound to the account via
+  metadata, to the channel, and to the SHA-256 of the authenticated ciphertext.
+- The MLS vault is versioned (version 1), atomically replaced (temp + fsync +
+  rename), and refuses unknown versions, corrupt state, wrong passphrase or a
+  vault belonging to another account.
+- Outgoing ciphertext is persisted in the MLS vault before POST and removed only
+  after acknowledgement; the same nonce is retried after a crash. (A send is
+  still refused when the current authorized-device list cannot be fetched,
+  because sending without a freshness check could target a revoked device.)
+- `crates/oxicord-e2e/tests/stage_c.rs` drives two real native hosts through the
+  real Axum server with signed device approval, concurrent first send, group
+  delivery, downgrade rejection, replay, offline delivery, server restart,
+  device revocation causing MLS removal, corrupted vault and interrupted temp
+  write. It passes on both the durable file store and PostgreSQL.
+- Server storage, server logs and host logs are inspected for synthetic
+  plaintext and the vault passphrase. This is a leak check, not a proof.
+- Commands:
+  `cargo test -p oxicord-mls`,
+  `cargo test -p oxicord-server --test http`,
+  `cargo test -p oxicord-e2e --test stage_c`,
+  with `OXICORD_TEST_DATABASE_URL` for PostgreSQL, or
+  `scripts/test-stage-c.sh`.
+
+### Limits / carried debt
+
+- The suite is classical (X25519 + Ed25519). It does not satisfy the mandatory
+  post-quantum first-release gate.
+- Device approval is Ed25519, not ML-DSA. TLS deployment, signed updates and
+  independent security review are outstanding.
+- OpenMLS 0.8.3 is the stable version aligned with the existing `davey` voice
+  dependency; it exposes one draft PQ suite only after upgrading.
+- Only one KeyPackage is held per device at a time; rotation is verified, but a
+  multi-package pool would reduce retry latency.
+- The outbox does not let a client send while it cannot verify current channel
+  membership.
+- No formal verification, audit, metadata-protection proof or production
+  deployment approval exists.
+
+## Stage C2: post-quantum migration (mandatory before first public release)
+
+**Status: IN PROGRESS / release gate.** `pq-research/` is an isolated Cargo
+workspace using OpenMLS 0.10.0-rc.2 and `openmls_rust_crypto` 0.7.0-rc.2 with
+the draft PQ ciphersuite feature. It is separate because `davey` 0.2.0 pins
+OpenMLS 0.8.1 / rust_crypto 0.5.1 / HPKE 0.6, while OpenMLS 0.10 uses a newer
+libcrux/hax-lib graph that Cargo cannot resolve in one lockfile.
+
+Target evaluation suites:
+- ML-KEM-1024 + ML-DSA-87 + AES-256-GCM.
+- ML-KEM-768 + ML-DSA-65 + AES-256-GCM.
+- Reviewed standardized hybrid KEM with post-quantum signatures.
+
+OpenMLS 0.10-rc.2 as inspected exposes
+`MLS_128_MLKEM768X25519_AES256GCM_SHA384_Ed25519` (hybrid KEM, classical
+Ed25519 authentication). That is useful for KEM migration research but **does
+not meet** the full PQ authentication target. No ML-DSA-authenticated MLS suite
+is available in that release, so it must not be advertised as complete PQ MLS.
+
+Gates before Stage C2 can pass:
+1. A supported OpenMLS/provider release with an ML-DSA (or reviewed PQ
+   signature) suite, or an audited provider path with key-establishment and
+   authentication both post-quantum.
+2. Resolve `davey`/HPKE/hax-lib by a supported upgrade or isolate voice into a
+   separately built component; never patch crypto primitives ad hoc.
+3. Versioned suite negotiation with authenticated downgrade rejection and no
+   classical fallback.
+4. Fresh identities/groups where migration requires; migration must not claim
+   retroactive protection of captured classical ciphertext.
+5. PQ multi-client tests on file storage and PostgreSQL, plus benchmarks for
+   key generation, signatures, commits, latency, payload size, CPU and RAM.
+6. Independent cryptographic review and production TLS/update-signing design.
+
+## Later stages
+
+Stage D and beyond remain gated on the security-critical local work and the PQ
+release gate. Discord compatibility stays cryptographically isolated and never
+inherits Oxicord E2EE claims.
 
 ## Commands
 

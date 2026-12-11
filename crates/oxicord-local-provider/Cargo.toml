@@ -8,11 +8,14 @@ license.workspace = true
 oxicord-client-core = { path = "../oxicord-client-core" }
 oxicord-model = { path = "../oxicord-model" }
 oxicord-gateway = { path = "../oxicord-gateway" }
+oxicord-mls = { path = "../oxicord-mls" }
 async-channel.workspace = true
 tokio = { workspace = true, features = ["rt", "macros", "time", "sync", "net"] }
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 reqwest.workspace = true
+serde.workspace = true
+sha2 = "0.10"
 serde_json.workspace = true
 base64.workspace = true
 chrono.workspace = true

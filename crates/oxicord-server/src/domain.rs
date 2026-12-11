@@ -141,7 +141,46 @@ pub struct Channel {
     pub guild_id: Id,
     pub name: String,
     pub readonly: bool,
+    /// True when members must exchange opaque MLS payloads for this channel.
+    #[serde(default)]
+    pub encrypted: bool,
+    /// Device credential that owns MLS group creation for this channel.
+    #[serde(default)]
+    pub mls_owner: Option<String>,
     pub provider: Provider,
+    pub created_at: i64,
+}
+
+/// An independently registered device belonging to one account.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Device {
+    pub id: Id,
+    pub account_id: Id,
+    pub name: String,
+    /// MLS credential identity. Opaque to the server and never reused.
+    pub credential: String,
+    /// Base64 KeyPackage published by the device.
+    pub key_package: String,
+    /// Base64 Ed25519 public key that signs device approvals.
+    pub signing_key: String,
+    /// Channel that has atomically reserved this device's current KeyPackage.
+    #[serde(default)]
+    pub reserved_channel: Option<Id>,
+    pub authorized: bool,
+    /// Present while the device waits for an authorized device to approve it.
+    #[serde(default)]
+    pub pairing_code: Option<String>,
+    pub created_at: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct GuildDevice {
+    pub id: Id,
+    pub account_id: Id,
+    pub username: String,
+    pub name: String,
+    pub credential: String,
+    pub key_package: String,
     pub created_at: i64,
 }
 

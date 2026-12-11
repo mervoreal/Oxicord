@@ -16,8 +16,8 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 
 use crate::domain::{
-    Account, AccountSecret, Channel, Envelope, Guild, GuildAccess, GuildMember, Id, Invite,
-    NewInvite, Provider, Role, StoreError,
+    Account, AccountSecret, Channel, Device, Envelope, Guild, GuildAccess, GuildMember, Id,
+    Invite, NewInvite, Provider, Role, StoreError,
 };
 
 #[async_trait]
@@ -60,10 +60,63 @@ pub trait Store: Send + Sync {
         guild: Id,
         name: &str,
         readonly: bool,
+        encrypted: bool,
+        creator: Id,
         now: i64,
     ) -> Result<Channel, StoreError>;
     async fn channel(&self, id: Id) -> Result<Option<Channel>, StoreError>;
     async fn channels_for(&self, guild: Id) -> Result<Vec<Channel>, StoreError>;
+
+    async fn create_device(
+        &self,
+        device: Device,
+        token_hash: &str,
+    ) -> Result<Device, StoreError>;
+    async fn device(&self, id: Id) -> Result<Option<Device>, StoreError>;
+    async fn device_for_token(&self, token_hash: &str) -> Result<Option<Device>, StoreError>;
+    async fn approve_device(&self, id: Id, code: &str) -> Result<bool, StoreError>;
+    async fn devices_for_account(&self, account: Id) -> Result<Vec<Device>, StoreError>;
+    /// Authorized devices of every member of `guild`, paired with the account.
+    async fn devices_for_guild(&self, guild: Id) -> Result<Vec<(Device, Account)>, StoreError>;
+    /// Authorized devices of the accounts admitted to an encrypted channel,
+    /// or of the whole guild for an ordinary channel.
+    async fn devices_for_channel(
+        &self,
+        channel: Id,
+    ) -> Result<Vec<(Device, Account)>, StoreError>;
+    async fn add_channel_member(
+        &self,
+        channel: Id,
+        account: Id,
+        now: i64,
+    ) -> Result<(), StoreError>;
+    async fn remove_channel_member(
+        &self,
+        channel: Id,
+        account: Id,
+    ) -> Result<bool, StoreError>;
+    async fn is_channel_member(&self, channel: Id, account: Id) -> Result<bool, StoreError>;
+    async fn channel_members(&self, channel: Id) -> Result<Vec<Account>, StoreError>;
+    async fn update_device_key_package(
+        &self,
+        id: Id,
+        account: Id,
+        key_package: &str,
+    ) -> Result<bool, StoreError>;
+    /// Atomically reserves the device's current KeyPackage for one channel.
+    /// A second channel cannot receive the same package.
+    async fn reserve_key_package(
+        &self,
+        device: Id,
+        channel: Id,
+    ) -> Result<Option<String>, StoreError>;
+    async fn revoke_device(&self, id: Id, account: Id) -> Result<bool, StoreError>;
+    /// Claims MLS group creation for a channel. Returns the current owner.
+    async fn claim_mls_owner(
+        &self,
+        channel: Id,
+        credential: &str,
+    ) -> Result<Option<String>, StoreError>;
 
     async fn create_invite(&self, invite: NewInvite) -> Result<Invite, StoreError>;
     async fn invite(&self, code: &str) -> Result<Option<Invite>, StoreError>;
@@ -127,6 +180,22 @@ enum Record {
     Invite {
         invite: Invite,
     },
+    Device {
+        device: Device,
+    },
+    DeviceToken {
+        token_hash: String,
+        device: Id,
+    },
+    ChannelMember {
+        channel: Id,
+        account: Id,
+        created_at: i64,
+    },
+    ChannelMemberRemove {
+        channel: Id,
+        account: Id,
+    },
     Message {
         envelope: Envelope,
     },
@@ -142,6 +211,9 @@ struct Data {
     memberships: HashMap<(Id, Id), (Role, i64)>,
     channels: HashMap<Id, Channel>,
     invites: HashMap<String, Invite>,
+    devices: HashMap<Id, Device>,
+    device_tokens: HashMap<String, Id>,
+    channel_members: std::collections::HashSet<(Id, Id)>,
     messages: Vec<Envelope>,
 }
 
@@ -166,6 +238,21 @@ impl Data {
             }
             Record::Invite { invite } => {
                 self.invites.insert(invite.code.clone(), invite);
+            }
+            Record::Device { device } => {
+                if device.pairing_code.is_none() {
+                    // Approval clears the blocking code.
+                }
+                self.devices.insert(device.id, device);
+            }
+            Record::DeviceToken { token_hash, device } => {
+                self.device_tokens.insert(token_hash, device);
+            }
+            Record::ChannelMember { channel, account, .. } => {
+                self.channel_members.insert((channel, account));
+            }
+            Record::ChannelMemberRemove { channel, account } => {
+                self.channel_members.remove(&(channel, account));
             }
             Record::Message { envelope } => {
                 self.messages.push(envelope);
@@ -208,6 +295,9 @@ impl FileStore {
                     Record::Channel { channel } => data.next_id = data.next_id.max(channel.id.0),
                     Record::Message { envelope } => {
                         data.next_id = data.next_id.max(envelope.id.0)
+                    }
+                    Record::Device { device } => {
+                        data.next_id = data.next_id.max(device.id.0)
                     }
                     _ => {}
                 }
@@ -356,6 +446,10 @@ impl Store for FileStore {
                 .channels
                 .values()
                 .filter(|channel| channel.guild_id == access.guild.id)
+                .filter(|channel| {
+                    !channel.encrypted
+                        || data.channel_members.contains(&(channel.id, account))
+                })
                 .cloned()
                 .collect();
             access.channels.sort_by_key(|channel| channel.id);
@@ -410,6 +504,8 @@ impl Store for FileStore {
         guild: Id,
         name: &str,
         readonly: bool,
+        encrypted: bool,
+        creator: Id,
         now: i64,
     ) -> Result<Channel, StoreError> {
         let mut data = self.data.lock().unwrap();
@@ -422,10 +518,18 @@ impl Store for FileStore {
             guild_id: guild,
             name: name.to_owned(),
             readonly,
+            encrypted,
+            mls_owner: None,
             provider: Provider::Oxicord,
             created_at: now,
         };
         self.append(&mut data, Record::Channel { channel: channel.clone() })?;
+        if encrypted {
+            self.append(
+                &mut data,
+                Record::ChannelMember { channel: id, account: creator, created_at: now },
+            )?;
+        }
         Ok(channel)
     }
 
@@ -443,6 +547,242 @@ impl Store for FileStore {
             .collect();
         channels.sort_by_key(|channel| channel.id);
         Ok(channels)
+    }
+
+    async fn create_device(
+        &self,
+        device: Device,
+        token_hash: &str,
+    ) -> Result<Device, StoreError> {
+        let mut data = self.data.lock().unwrap();
+        if !data.accounts.contains_key(&device.account_id) {
+            return Err(StoreError("unknown_account".into()));
+        }
+        let device = Device { id: data.allocate(), ..device };
+        self.append(&mut data, Record::Device { device: device.clone() })?;
+        self.append(
+            &mut data,
+            Record::DeviceToken {
+                token_hash: token_hash.to_owned(),
+                device: device.id,
+            },
+        )?;
+        Ok(device)
+    }
+
+    async fn device_for_token(&self, token_hash: &str) -> Result<Option<Device>, StoreError> {
+        let data = self.data.lock().unwrap();
+        Ok(data
+            .device_tokens
+            .get(token_hash)
+            .and_then(|id| data.devices.get(id))
+            .filter(|device| device.authorized)
+            .cloned())
+    }
+
+    async fn approve_device(&self, id: Id, code: &str) -> Result<bool, StoreError> {
+        let mut data = self.data.lock().unwrap();
+        let Some(device) = data.devices.get(&id).cloned() else {
+            return Ok(false);
+        };
+        if device.authorized || device.pairing_code.as_deref() != Some(code) {
+            return Ok(false);
+        }
+        let device = Device { authorized: true, pairing_code: None, ..device };
+        self.append(&mut data, Record::Device { device })?;
+        Ok(true)
+    }
+
+    async fn device(&self, id: Id) -> Result<Option<Device>, StoreError> {
+        Ok(self.data.lock().unwrap().devices.get(&id).cloned())
+    }
+
+    async fn devices_for_account(&self, account: Id) -> Result<Vec<Device>, StoreError> {
+        let data = self.data.lock().unwrap();
+        let mut devices: Vec<_> = data
+            .devices
+            .values()
+            .filter(|device| device.account_id == account)
+            .cloned()
+            .collect();
+        devices.sort_by_key(|device| device.id);
+        Ok(devices)
+    }
+
+    async fn devices_for_guild(&self, guild: Id) -> Result<Vec<(Device, Account)>, StoreError> {
+        let data = self.data.lock().unwrap();
+        let mut out = Vec::new();
+        for ((member_guild, account_id), _) in &data.memberships {
+            if *member_guild != guild {
+                continue;
+            }
+            let Some(account) = data.accounts.get(account_id) else { continue };
+            for device in data.devices.values() {
+                if device.account_id == *account_id && device.authorized {
+                    out.push((device.clone(), account_of(account)));
+                }
+            }
+        }
+        out.sort_by_key(|(device, _)| device.id);
+        Ok(out)
+    }
+
+    async fn devices_for_channel(
+        &self,
+        channel: Id,
+    ) -> Result<Vec<(Device, Account)>, StoreError> {
+        let data = self.data.lock().unwrap();
+        let Some(channel) = data.channels.get(&channel) else {
+            return Err(StoreError("unknown_channel".into()));
+        };
+        let encrypted = channel.encrypted;
+        let guild_id = channel.guild_id;
+        let channel_id = channel.id;
+        let mut out = Vec::new();
+        let account_ids: Vec<Id> = if encrypted {
+            data.channel_members
+                .iter()
+                .filter(|(member_channel, _)| *member_channel == channel_id)
+                .map(|(_, account)| *account)
+                .collect()
+        } else {
+            data.memberships
+                .keys()
+                .filter(|(member_guild, _)| *member_guild == guild_id)
+                .map(|(_, account)| *account)
+                .collect()
+        };
+        for account_id in account_ids {
+            let Some(account) = data.accounts.get(&account_id) else { continue };
+            for device in data.devices.values() {
+                if device.account_id == account_id && device.authorized {
+                    out.push((device.clone(), account_of(account)));
+                }
+            }
+        }
+        out.sort_by_key(|(device, _)| device.id);
+        Ok(out)
+    }
+
+    async fn add_channel_member(
+        &self,
+        channel: Id,
+        account: Id,
+        now: i64,
+    ) -> Result<(), StoreError> {
+        let mut data = self.data.lock().unwrap();
+        if !data.channels.contains_key(&channel) {
+            return Err(StoreError("unknown_channel".into()));
+        }
+        if data.channel_members.contains(&(channel, account)) {
+            return Ok(());
+        }
+        self.append(
+            &mut data,
+            Record::ChannelMember { channel, account, created_at: now },
+        )
+    }
+
+    async fn remove_channel_member(
+        &self,
+        channel: Id,
+        account: Id,
+    ) -> Result<bool, StoreError> {
+        let mut data = self.data.lock().unwrap();
+        if !data.channel_members.remove(&(channel, account)) {
+            return Ok(false);
+        }
+        self.append(&mut data, Record::ChannelMemberRemove { channel, account })?;
+        Ok(true)
+    }
+
+    async fn is_channel_member(&self, channel: Id, account: Id) -> Result<bool, StoreError> {
+        Ok(self.data.lock().unwrap().channel_members.contains(&(channel, account)))
+    }
+
+    async fn channel_members(&self, channel: Id) -> Result<Vec<Account>, StoreError> {
+        let data = self.data.lock().unwrap();
+        let mut out: Vec<_> = data
+            .channel_members
+            .iter()
+            .filter(|(member_channel, _)| *member_channel == channel)
+            .filter_map(|(_, account)| data.accounts.get(account).map(account_of))
+            .collect();
+        out.sort_by_key(|account| account.id);
+        Ok(out)
+    }
+
+    async fn update_device_key_package(
+        &self,
+        id: Id,
+        account: Id,
+        key_package: &str,
+    ) -> Result<bool, StoreError> {
+        let mut data = self.data.lock().unwrap();
+        let Some(device) = data.devices.get(&id).cloned() else {
+            return Ok(false);
+        };
+        if device.account_id != account {
+            return Ok(false);
+        }
+        let device = Device {
+            key_package: key_package.to_owned(),
+            reserved_channel: None,
+            ..device
+        };
+        self.append(&mut data, Record::Device { device })?;
+        Ok(true)
+    }
+
+
+    async fn reserve_key_package(
+        &self,
+        device: Id,
+        channel: Id,
+    ) -> Result<Option<String>, StoreError> {
+        let mut data = self.data.lock().unwrap();
+        let Some(current) = data.devices.get(&device).cloned() else {
+            return Ok(None);
+        };
+        if !current.authorized {
+            return Ok(None);
+        }
+        if let Some(reserved) = current.reserved_channel {
+            return Ok((reserved == channel).then_some(current.key_package));
+        }
+        let next = Device { reserved_channel: Some(channel), ..current };
+        self.append(&mut data, Record::Device { device: next.clone() })?;
+        Ok(Some(next.key_package))
+    }
+
+    async fn revoke_device(&self, id: Id, account: Id) -> Result<bool, StoreError> {
+        let mut data = self.data.lock().unwrap();
+        let Some(device) = data.devices.get(&id).cloned() else {
+            return Ok(false);
+        };
+        if device.account_id != account {
+            return Ok(false);
+        }
+        let device = Device { authorized: false, pairing_code: None, ..device };
+        self.append(&mut data, Record::Device { device })?;
+        Ok(true)
+    }
+
+    async fn claim_mls_owner(
+        &self,
+        channel: Id,
+        credential: &str,
+    ) -> Result<Option<String>, StoreError> {
+        let mut data = self.data.lock().unwrap();
+        let Some(current) = data.channels.get(&channel).cloned() else {
+            return Ok(None);
+        };
+        if let Some(owner) = &current.mls_owner {
+            return Ok(Some(owner.clone()));
+        }
+        let next = Channel { mls_owner: Some(credential.to_owned()), ..current };
+        self.append(&mut data, Record::Channel { channel: next.clone() })?;
+        Ok(next.mls_owner)
     }
 
     async fn create_invite(&self, invite: NewInvite) -> Result<Invite, StoreError> {
@@ -575,6 +915,7 @@ impl Store for FileStore {
 }
 
 /// In-memory access used by tests that do not need durability.
+
 pub struct MemoryStore {
     inner: FileStore,
     _directory: PathBuf,
@@ -652,15 +993,76 @@ impl Store for MemoryStore {
         guild: Id,
         name: &str,
         readonly: bool,
+        encrypted: bool,
+        creator: Id,
         now: i64,
     ) -> Result<Channel, StoreError> {
-        self.inner.create_channel(guild, name, readonly, now).await
+        self.inner
+            .create_channel(guild, name, readonly, encrypted, creator, now)
+            .await
     }
     async fn channel(&self, id: Id) -> Result<Option<Channel>, StoreError> {
         self.inner.channel(id).await
     }
     async fn channels_for(&self, guild: Id) -> Result<Vec<Channel>, StoreError> {
         self.inner.channels_for(guild).await
+    }
+    async fn create_device(
+        &self,
+        device: Device,
+        token_hash: &str,
+    ) -> Result<Device, StoreError> {
+        self.inner.create_device(device, token_hash).await
+    }
+    async fn device(&self, id: Id) -> Result<Option<Device>, StoreError> {
+        self.inner.device(id).await
+    }
+    async fn device_for_token(&self, token_hash: &str) -> Result<Option<Device>, StoreError> {
+        self.inner.device_for_token(token_hash).await
+    }
+    async fn approve_device(&self, id: Id, code: &str) -> Result<bool, StoreError> {
+        self.inner.approve_device(id, code).await
+    }
+    async fn devices_for_account(&self, account: Id) -> Result<Vec<Device>, StoreError> {
+        self.inner.devices_for_account(account).await
+    }
+    async fn devices_for_guild(&self, guild: Id) -> Result<Vec<(Device, Account)>, StoreError> {
+        self.inner.devices_for_guild(guild).await
+    }
+    async fn devices_for_channel(
+        &self,
+        channel: Id,
+    ) -> Result<Vec<(Device, Account)>, StoreError> {
+        self.inner.devices_for_channel(channel).await
+    }
+    async fn add_channel_member(&self, channel: Id, account: Id, now: i64) -> Result<(), StoreError> {
+        self.inner.add_channel_member(channel, account, now).await
+    }
+    async fn remove_channel_member(&self, channel: Id, account: Id) -> Result<bool, StoreError> {
+        self.inner.remove_channel_member(channel, account).await
+    }
+    async fn is_channel_member(&self, channel: Id, account: Id) -> Result<bool, StoreError> {
+        self.inner.is_channel_member(channel, account).await
+    }
+    async fn channel_members(&self, channel: Id) -> Result<Vec<Account>, StoreError> {
+        self.inner.channel_members(channel).await
+    }
+    async fn update_device_key_package(
+        &self,
+        id: Id,
+        account: Id,
+        key_package: &str,
+    ) -> Result<bool, StoreError> {
+        self.inner.update_device_key_package(id, account, key_package).await
+    }
+    async fn reserve_key_package(&self, device: Id, channel: Id) -> Result<Option<String>, StoreError> {
+        self.inner.reserve_key_package(device, channel).await
+    }
+    async fn revoke_device(&self, id: Id, account: Id) -> Result<bool, StoreError> {
+        self.inner.revoke_device(id, account).await
+    }
+    async fn claim_mls_owner(&self, channel: Id, credential: &str) -> Result<Option<String>, StoreError> {
+        self.inner.claim_mls_owner(channel, credential).await
     }
     async fn create_invite(&self, invite: NewInvite) -> Result<Invite, StoreError> {
         self.inner.create_invite(invite).await
