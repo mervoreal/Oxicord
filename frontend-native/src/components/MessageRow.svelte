@@ -84,13 +84,24 @@
       {/if}
 
       {#each message.attachments as attachment (attachment.id)}
-        <div class="attachment">
-          <div class="attachment-icon">FILE</div>
-          <div class="attachment-meta">
-            <text class="attachment-name">{attachment.filename}</text>
-            <text class="attachment-size">{fileSize(attachment.size)}</text>
+        {#if attachment.isImage}
+          <div class="attachment-image" testid={`attachment-${attachment.id}`}>
+            <img
+              src={attachment.url}
+              alt={attachment.description ?? attachment.filename}
+              objectfit="contain"
+              style="max-width: 320px; max-height: 240px; border-radius: 6px;"
+            />
           </div>
-        </div>
+        {:else}
+          <div class="attachment" testid={`attachment-${attachment.id}`}>
+            <div class="attachment-icon">FILE</div>
+            <div class="attachment-meta">
+              <text class="attachment-name">{attachment.filename}</text>
+              <text class="attachment-size">{fileSize(attachment.size)}</text>
+            </div>
+          </div>
+        {/if}
       {/each}
 
       {#each message.embeds as embed, embedIndex (`embed-${embedIndex}`)}
@@ -245,6 +256,10 @@
     white-space: nowrap;
     text-overflow: ellipsis;
     overflow: hidden;
+  }
+  .attachment-image {
+    display: flex;
+    padding-top: 4px;
   }
   .attachment {
     display: flex;
