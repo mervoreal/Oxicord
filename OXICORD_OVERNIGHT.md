@@ -34,9 +34,11 @@ actions, no destructive Git operations.
   delete are backend-tested.
 - `oxicord-native-host --script <fixture>` runs a deterministic executor over
   the real `Command`/`Event` values. A process test verifies login, READY,
-  auto-selection, history and a scripted send response. The Svelte transport
-  can select this mode with `OXICORD_NATIVE_SCRIPT`, but that UI mode did not
-  reach the first message in the native window and is not claimed verified.
+  auto-selection, history and a scripted send response.
+- The Svelte UI in `OXICORD_NATIVE_SCRIPT` mode passed the isolated Xvfb
+  window check through that transport: guild/channel/home/DM navigation,
+  incoming fixture message, send, reply and reaction. Edit/delete remain
+  backend-tested only.
 - Native-window automation runs on an isolated Xvfb display (`Xvfb :99`).
   The host fixture window passed guild/channel/home/DM navigation, send,
   reply and reaction. Edit/delete actions are backend-tested but not yet

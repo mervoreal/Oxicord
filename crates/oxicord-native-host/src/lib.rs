@@ -512,6 +512,9 @@ impl Host {
 
     fn apply_dispatch(&mut self, dispatch: DispatchEvent) {
         let ready = matches!(dispatch, DispatchEvent::Ready(_));
+        if let DispatchEvent::MessageCreate(message) = &dispatch {
+            self.store.open_channel(message.channel_id);
+        }
         self.store.apply(dispatch);
         if ready && self.selected.is_none() {
             let first_guild = self.store.guilds().next().map(|guild| guild.id);

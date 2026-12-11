@@ -19,7 +19,7 @@ try {
   await app.getByTestId("message-501").waitFor();
 
   await app.getByTestId("channel-12").click();
-  await app.getByText("a live style fixture message with no history page").waitFor();
+  await app.getByTestId("message-602").waitFor();
 
   await app.getByTestId("guild-home").click();
   await app.getByText("Direct Messages").waitFor();

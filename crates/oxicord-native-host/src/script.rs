@@ -60,8 +60,9 @@ impl Script {
                 continue;
             }
             if event == "MESSAGE_CREATE" {
-                if let Ok(message) = serde_json::from_value(data.clone()) {
-                    script.live_messages.push(message);
+                match serde_json::from_value(data.clone()) {
+                    Ok(message) => script.live_messages.push(message),
+                    Err(error) => eprintln!("script message line {}: {error}", index + 1),
                 }
                 continue;
             }
