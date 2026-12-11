@@ -31,9 +31,14 @@
 - Host settings persistence loads/saves an isolated JSON file (XDG or portable
   config dir), validates size and JSON, and falls back to defaults. The Svelte
   settings dialog uses the host `getSettings`/`saveSettings` boundary; window
-  automation verifies toggle, save and reopen persistence. Host restart
-  persistence is covered by a process test.
-- Attachment composer and presence remain incomplete. Per-channel composer
+  automation verifies toggle/save/reopen and host process restart.
+- Per-channel composer drafts and local sidebar search are implemented and
+  typechecked.
+- Package restart smoke: two isolated launches, no surviving host process.
+  PSS attribution at settled idle: app ~164 MB, host ~4.6 MB.
+- Attachment composer remains incomplete. Unread/mention indicators already
+  exist in the sidebar and member presences in the member list; no further
+  verification was added. Per-channel composer
   drafts and local sidebar search are implemented and typechecked; settings
   window persistence is verified in an isolated config directory.
 - Actual KDE Wayland/AMD/Mesa window behavior is not verified; automation still stalls
