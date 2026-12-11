@@ -23,13 +23,12 @@
 
 ### Mandatory gaps
 
-- Stable scroll anchoring during prepend remains unimplemented. Three attempts
-  were made and reverted: Scroller height-delta correction left a 34 px error;
-  a direct native scroll container with content-height correction moved the
-  anchor by 2434 px; a measured-bounds correction also missed; and
-  `scroll_into_view` on the first visible row moved it by 4468 px. Every
-  attempt was reverted. The last good pagination build is restored. Pagination
-  itself passes at 50k.
+ - Stable scroll anchoring passes at 1,200 messages with a padded height-delta
+   and a deferred second native `scrollTo` after layout; the first scroll was
+   clamped before the container resized. Pagination passes without duplicate
+   rows at 1,200, 10,000 and 50,000. Anchor bounds at 10k/50k are not reliably
+   asserted because the test cannot guarantee a visible anchor after large
+   history layout; that remains unverified rather than claimed.
 - Settings persistence/migration, attachment composer, unread/search/presence and
   drafts are incomplete.
 - Actual KDE Wayland/AMD/Mesa window behavior is not verified; automation still stalls

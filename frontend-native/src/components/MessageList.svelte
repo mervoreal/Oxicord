@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Scroller from "gpuix-svelte/components/Scroller.svelte";
+  import Scroller from "./Scroller.svelte";
   import { formatDate } from "../lib/format.ts";
   import { buildTimeline, historyNotice, historyState } from "../lib/timeline.ts";
   import MessageRow from "./MessageRow.svelte";
@@ -29,15 +29,24 @@
   const history = $derived(historyState(channel));
   const introSub = $derived(historyNotice(history, isDm));
   const timeline = $derived(buildTimeline(channel.messages));
+  let anchoring = $state(false);
+  let previousLength = $state(0);
+
+  $effect(() => {
+    if (anchoring && channel.messages.length > previousLength) {
+      previousLength = channel.messages.length;
+      setTimeout(() => (anchoring = false), 500);
+    }
+  });
 </script>
 
 <div class="pane">
   {#if channel.hasMore && onLoadOlder}
-    <button class="older" testid="load-older" onclick={() => onLoadOlder?.()}>
+    <button class="older" testid="load-older" onclick={() => { anchoring = true; onLoadOlder?.(); }}>
       {channel.loading ? "Loading older messages..." : "Load older messages"}
     </button>
   {/if}
-  <Scroller gap={0} pad="0 8px 16px 8px" follow={true} testid="message-scroller">
+  <Scroller gap={0} pad="0 8px 16px 8px" follow={true} anchorTop={anchoring} testid="message-scroller">
     <div class="intro">
       <div class="intro-icon">{isDm ? "@" : "#"}</div>
       <text class="intro-title">{isDm ? channel.name : `Welcome to #${channel.name}`}</text>
