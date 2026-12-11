@@ -23,12 +23,11 @@
 
 ### Mandatory gaps
 
- - Stable scroll anchoring passes at 1,200 messages with a padded height-delta
-   and a deferred second native `scrollTo` after layout; the first scroll was
-   clamped before the container resized. Pagination passes without duplicate
-   rows at 1,200, 10,000 and 50,000. Anchor bounds at 10k/50k are not reliably
-   asserted because the test cannot guarantee a visible anchor after large
-   history layout; that remains unverified rather than claimed.
+ - Stable scroll anchoring passes at 1,200 and 10,000 messages with a padded
+   height-delta plus deferred native `scrollTo` calls after layout. Pagination
+   passes without duplicate rows at 1,200, 10,000 and 50,000. The 50k anchor
+   assertion still drifts and is not claimed; only its pagination and
+   deduplication are verified.
 - Settings persistence/migration, attachment composer, unread/search/presence and
   drafts are incomplete.
 - Actual KDE Wayland/AMD/Mesa window behavior is not verified; automation still stalls
