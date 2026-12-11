@@ -14,6 +14,7 @@ import {
   emptySnapshot,
   type BridgeCapabilities,
   type SessionBridge,
+  type SettingsView,
   type Snapshot
 } from "./types.ts";
 
@@ -29,6 +30,7 @@ interface BridgeResponse {
   snapshot?: Snapshot;
   error?: BridgeErrorBody;
   closing?: boolean;
+  settings?: SettingsView;
 }
 
 interface PendingRequest {
@@ -292,6 +294,34 @@ export class RustBridge implements SessionBridge {
     }
   }
 
+  async getSettings(): Promise<SettingsView | null> {
+    const response = await this.send("getSettings", {});
+    const raw = response.settings as Record<string, unknown> | undefined;
+    if (!raw) return null;
+    return {
+      showMembers: Boolean(raw.showMembers ?? raw.show_members ?? true),
+      desktopNotifications: Boolean(raw.desktopNotifications ?? raw.desktop_notifications ?? true),
+      inputVolume: Number(raw.inputVolume ?? raw.input_volume ?? 100),
+      noiseSuppression: Boolean(raw.noiseSuppression ?? raw.noise_suppression ?? false),
+      pushToTalk: Boolean(raw.pushToTalk ?? raw.push_to_talk ?? false),
+      pushToTalkKey: String(raw.pushToTalkKey ?? raw.push_to_talk_key ?? "")
+    };
+  }
+
+  async saveSettings(settings: SettingsView): Promise<boolean> {
+    const response = await this.send("saveSettings", {
+      settings: {
+        show_members: settings.showMembers,
+        desktop_notifications: settings.desktopNotifications,
+        input_volume: settings.inputVolume,
+        noise_suppression: settings.noiseSuppression,
+        push_to_talk: settings.pushToTalk,
+        push_to_talk_key: settings.pushToTalkKey
+      }
+    });
+    return response.ok;
+  }
+
   editMessage(channelId: string, messageId: string, content: string): void {
     if (!this.capabilities.sendMessages) return;
     void this.requestSnapshot("editMessage", { channelId, messageId, content }).catch((error: unknown) => {
@@ -485,6 +515,7 @@ export class RustBridge implements SessionBridge {
       response.error = readErrorBody(parsed.error);
     }
     if (parsed.closing === true) response.closing = true;
+    if (isRecord(parsed.settings)) response.settings = parsed.settings as unknown as SettingsView;
 
     // Whole-state snapshots are ordered by revision when the host supplies one,
     // falling back to the request id for the older offline protocol. A response

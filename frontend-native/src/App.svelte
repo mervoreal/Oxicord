@@ -3,12 +3,13 @@
   import { media_query } from "gpuix-svelte";
   import ChannelSidebar from "./components/ChannelSidebar.svelte";
   import ChatHeader from "./components/ChatHeader.svelte";
+  import SettingsDialog from "./components/SettingsDialog.svelte";
   import Composer from "./components/Composer.svelte";
   import GuildRail from "./components/GuildRail.svelte";
   import MemberList from "./components/MemberList.svelte";
   import MessageList from "./components/MessageList.svelte";
   import VoicePanel from "./components/VoicePanel.svelte";
-  import type { MessageView, SessionBridge, Snapshot } from "./lib/types.ts";
+  import type { MessageView, SessionBridge, SettingsView, Snapshot } from "./lib/types.ts";
 
   let { bridge }: { bridge: SessionBridge } = $props();
 
@@ -17,6 +18,17 @@
   let live = $state<Snapshot | null>(null);
   let replyTo = $state<MessageView | null>(null);
   let editing = $state<MessageView | null>(null);
+  let showSettings = $state(false);
+  let showMembers = $state(true);
+  const defaultSettings: SettingsView = {
+    showMembers: true,
+    desktopNotifications: true,
+    inputVolume: 100,
+    noiseSuppression: false,
+    pushToTalk: false,
+    pushToTalkKey: ""
+  };
+  let settings = $state<SettingsView>(defaultSettings);
   const snapshot = $derived(live ?? bridge.snapshot());
   const wide = media_query("(min-width: 1120px)");
   const channel = $derived(snapshot.selected);
@@ -40,6 +52,12 @@
 
   onMount(() => {
     live = bridge.snapshot();
+    void bridge.getSettings().then((loaded) => {
+      if (loaded) {
+        settings = loaded;
+        showMembers = loaded.showMembers;
+      }
+    });
     const stop = bridge.subscribe((next) => {
       live = next;
     });
@@ -81,6 +99,14 @@
     if (snapshot.selected) bridge.react(snapshot.selected.id, message.id, "👍");
   }
 
+  async function saveSettings(next: SettingsView): Promise<void> {
+    if (await bridge.saveSettings(next)) {
+      settings = next;
+      showMembers = next.showMembers;
+      showSettings = false;
+    }
+  }
+
   function submitEdit(content: string): void {
     if (!snapshot.selected || !editing) return;
     bridge.editMessage(snapshot.selected.id, editing.id, content);
@@ -96,7 +122,12 @@
 
     <div class="main">
       {#if channel}
-        <ChatHeader {channel} memberCount={snapshot.members.length} {sourceLabel} />
+        <ChatHeader
+          {channel}
+          memberCount={snapshot.members.length}
+          {sourceLabel}
+          onSettings={() => (showSettings = true)}
+        />
 
         {#if snapshot.connection === "reconnecting"}
           <div class="banner" testid="connection-banner">
@@ -126,7 +157,7 @@
               }}
               canSend={channel.canSend}
             />
-            {#if wide.current && snapshot.members.length > 0}
+            {#if showMembers && wide.current && snapshot.members.length > 0}
               <MemberList members={snapshot.members} />
             {/if}
           </div>
@@ -159,6 +190,14 @@
     </div>
   </div>
 </div>
+
+{#if showSettings}
+  <SettingsDialog
+    initial={settings}
+    onCancel={() => (showSettings = false)}
+    onSave={saveSettings}
+  />
+{/if}
 
 <style>
   :root {

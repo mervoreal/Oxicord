@@ -21,6 +21,19 @@ try {
   app = await launch({ entry: "app.ts", bun: true, env: { OXICORD_NATIVE_FIXTURE: fixture, OXICORD_NATIVE_SCRIPT: fixture } });
     await app.getByText("RUST FIXTURE").waitFor();
     await app.getByTestId("message-501").waitFor();
+    console.log("settings open click");
+    await app.getByTestId("settings-open").click();
+    await app.getByTestId("settings-dialog").waitFor();
+    console.log("settings dialog shown");
+    await app.getByTestId("settings-show-members").click();
+    await app.getByTestId("settings-dialog").count().then(async (count) => {
+      if (count !== 0) throw new Error("settings did not save and close");
+    });
+    await app.getByTestId("settings-open").click();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const reopened = await app.getByTestId("settings-show-members-value").textContent();
+    if (!reopened.includes("Off")) throw new Error("settings did not persist in the host");
+    await app.getByTestId("settings-cancel").click();
     await app.getByTestId("connection-banner").waitFor();
   const reconnectDeadline = Date.now() + 12000;
   while ((await app.getByTestId("connection-banner").count()) !== 0) {
@@ -95,7 +108,7 @@ try {
     }
   }
 
-  console.log("live window automation passed: guild, channel, home, DM, reconnect, send, reply, reaction, edit, delete, markdown, image attachment, code block");
+  console.log("live window automation passed: guild, channel, home, DM, reconnect, send, reply, reaction, edit, delete, settings, markdown, image attachment, code block");
 } finally {
   await app?.close();
   await rm(dir, { recursive: true, force: true });

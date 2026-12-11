@@ -20,6 +20,7 @@ import {
   type ChannelView,
   type MessageView,
   type SessionBridge,
+  type SettingsView,
   type Snapshot
 } from "./types.ts";
 
@@ -36,6 +37,14 @@ export class FixtureBridge implements SessionBridge {
   private selectedGuildId: string | null;
   private selectedChannelId: string;
   private sequence = 5000;
+  private settings: SettingsView = {
+    showMembers: true,
+    desktopNotifications: true,
+    inputVolume: 100,
+    noiseSuppression: false,
+    pushToTalk: false,
+    pushToTalkKey: ""
+  };
 
   constructor(world: FixtureWorld = createFixtureWorld()) {
     this.world = world;
@@ -121,6 +130,15 @@ export class FixtureBridge implements SessionBridge {
   loadOlder(_channelId: string): void {
     // The fixture is short enough to fit in one page. The real bridge forwards
     // `load_older` and waits for the next snapshot.
+  }
+
+  async getSettings(): Promise<SettingsView | null> {
+    return this.settings;
+  }
+
+  async saveSettings(settings: SettingsView): Promise<boolean> {
+    this.settings = settings;
+    return true;
   }
 
   editMessage(channelId: string, messageId: string, content: string): void {

@@ -130,3 +130,55 @@ fn the_scripted_executor_drives_a_session_through_commands_and_events() {
     let status = child.wait().expect("host exits");
     assert!(status.success());
 }
+
+#[test]
+fn settings_survive_a_host_restart_in_an_isolated_config_dir() {
+    let fixture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../oxicord-native-bridge/examples/demo.jsonl"
+    );
+    let dir = std::env::temp_dir().join(format!("oxicord-host-settings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let run = |lines: &[Value]| -> Vec<Value> {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_oxicord-native-host"))
+            .args(["--script", fixture])
+            .env("OXICORD_CONFIG_DIR", &dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("host starts");
+        {
+            let stdin = child.stdin.as_mut().unwrap();
+            for line in lines {
+                writeln!(stdin, "{line}").unwrap();
+            }
+        }
+        let output = child.wait_with_output().unwrap();
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    };
+
+    let first = run(&[
+        json!({"id": 1, "command": "getSettings"}),
+        json!({"id": 2, "command": "saveSettings", "settings": {"show_members": false}}),
+        json!({"id": 3, "command": "quit"}),
+    ]);
+    let get = first.iter().find(|value| value["id"] == 1).expect("getSettings response");
+    let save = first.iter().find(|value| value["id"] == 2).expect("saveSettings response");
+    assert_eq!(get["settings"]["show_members"], true);
+    assert_eq!(save["settings"]["show_members"], false);
+
+    let second = run(&[
+        json!({"id": 1, "command": "getSettings"}),
+        json!({"id": 2, "command": "quit"}),
+    ]);
+    let reloaded = second.iter().find(|value| value["id"] == 1).expect("reloaded settings");
+    assert_eq!(reloaded["settings"]["show_members"], false);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -77,8 +77,25 @@ pub enum Push {
     Notice { protocol: u8, message: String },
 }
 
+fn load_settings(path: &std::path::Path) -> Option<Settings> {
+    let text = fs::read_to_string(path).ok()?;
+    if text.len() > 64 * 1024 {
+        return None;
+    }
+    serde_json::from_str(&text).ok()
+}
+
 fn settings_path() -> Option<PathBuf> {
-    std::env::var_os("OXICORD_CONFIG_DIR").map(|dir| PathBuf::from(dir).join("settings.json"))
+    if let Some(dir) = std::env::var_os("OXICORD_CONFIG_DIR") {
+        return Some(PathBuf::from(dir).join("settings.json"));
+    }
+    if let Some(dir) = std::env::var_os("XDG_CONFIG_HOME") {
+        return Some(PathBuf::from(dir).join("oxicord-native").join("settings.json"));
+    }
+    if let Some(dir) = std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME")) {
+        return Some(PathBuf::from(dir).join(".config").join("oxicord-native").join("settings.json"));
+    }
+    None
 }
 
 fn parse_id(value: Option<&str>) -> Option<Snowflake> {
@@ -132,7 +149,10 @@ impl Host {
             commands,
             revision: 1,
             notice: None,
-            settings: Settings::default(),
+            settings: settings_path()
+                .as_deref()
+                .and_then(load_settings)
+                .unwrap_or_default(),
             settings_path: settings_path(),
         }
     }
@@ -493,6 +513,7 @@ impl Host {
     pub fn attach_settings(&mut self, path: PathBuf) {
         self.settings_path = Some(path.clone());
         if let Ok(text) = fs::read_to_string(&path)
+            && text.len() <= 64 * 1024
             && let Ok(settings) = serde_json::from_str(&text)
         {
             self.settings = settings;

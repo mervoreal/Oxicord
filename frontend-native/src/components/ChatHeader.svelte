@@ -4,11 +4,13 @@
   let {
     channel,
     memberCount,
-    sourceLabel = "FIXTURE"
+    sourceLabel = "FIXTURE",
+    onSettings
   }: {
     channel: ChannelView;
     memberCount: number;
     sourceLabel?: string;
+    onSettings?: () => void;
   } = $props();
 
   const isDm = $derived(channel.guildId === null);
@@ -25,6 +27,9 @@
   </div>
 
   <div class="meta">
+    {#if onSettings}
+      <button class="settings" testid="settings-open" aria-label="Settings" onclick={() => onSettings?.()}>⚙</button>
+    {/if}
     <div class="chip" testid="bridge-source">{sourceLabel}</div>
     {#if !isDm && memberCount > 0}
       <text class="members">{memberCount} members</text>
@@ -87,6 +92,18 @@
     gap: 12px;
     flex-shrink: 0;
   }
+  .settings {
+    height: 24px;
+    padding-left: 6px;
+    padding-right: 6px;
+    border-width: 0;
+    border-radius: 4px;
+    background-color: transparent;
+    color: var(--muted);
+    font-size: 14px;
+    cursor: pointer;
+  }
+  .settings:hover { color: var(--ink); }
   .chip {
     padding: 3px 8px;
     border-width: 1px;

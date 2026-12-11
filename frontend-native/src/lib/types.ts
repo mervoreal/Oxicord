@@ -128,6 +128,15 @@ export interface MemberView {
   bot: boolean;
 }
 
+export interface SettingsView {
+  showMembers: boolean;
+  desktopNotifications: boolean;
+  inputVolume: number;
+  noiseSuppression: boolean;
+  pushToTalk: boolean;
+  pushToTalkKey: string;
+}
+
 export interface Snapshot {
   status: Phase;
   connection: string;
@@ -200,5 +209,7 @@ export interface SessionBridge {
   editMessage(channelId: string, messageId: string, content: string): void;
   deleteMessage(channelId: string, messageId: string): void;
   react(channelId: string, messageId: string, emoji: string): void;
+  getSettings(): Promise<SettingsView | null>;
+  saveSettings(settings: SettingsView): Promise<boolean>;
   dispose?(): void | Promise<void>;
 }
