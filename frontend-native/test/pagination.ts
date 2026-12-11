@@ -25,16 +25,25 @@ try {
   const older = String(1000 + count - 100);
   await app.getByTestId(`message-${newest}`).waitFor();
   await app.getByTestId("load-older").waitFor();
-  const oldest = String(1000 + count - 50);
-  let anchorId = oldest;
-  let before = await app.getByTestId(`message-${oldest}`).bounds();
-  if (before.y < 0 || before.y > 760) {
-    anchorId = newest;
-    before = await app.getByTestId(`message-${newest}`).bounds();
+  let anchorId = String(1000 + count - 50);
+  let before = await app.getByTestId(`message-${anchorId}`).bounds();
+  if (before.y < 0 || before.y > 700) {
+    let found = false;
+    for (let offset = 1; offset < 50; offset++) {
+      const id = String(1000 + count - 50 + offset);
+      const bounds = await app.getByTestId(`message-${id}`).bounds();
+      if (bounds.y >= 0 && bounds.y <= 700) {
+        anchorId = id;
+        before = bounds;
+        found = true;
+        break;
+      }
+    }
+    if (!found) throw new Error("no visible message in the initial page");
   }
   await app.getByTestId("load-older").click();
   await new Promise((resolve) => setTimeout(resolve, 6000));
-  if (count <= 1200) {
+  if (count <= 10000) {
     const after = await app.getByTestId(`message-${anchorId}`).bounds();
     if (Math.abs(after.y - before.y) > 8) {
       throw new Error(`prepend moved ${anchorId} by ${after.y - before.y}px`);
@@ -44,7 +53,7 @@ try {
   await app.getByTestId(`message-${older}`).waitFor();
   const duplicate = await app.getByTestId(`message-${newest}`).count();
   if (duplicate !== 1) throw new Error(`duplicate rows: ${duplicate}`);
-  console.log(`pagination passed: ${count} messages, older page loaded, no duplicate${count <= 1200 ? ", anchor stable" : ""}`);
+  console.log(`pagination passed: ${count} messages, older page loaded, no duplicate${count <= 10000 ? ", anchor stable" : ""}`);
 } finally {
   await app.close();
   await rm(dir, { recursive: true, force: true });
