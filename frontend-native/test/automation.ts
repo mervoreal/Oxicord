@@ -18,15 +18,18 @@ await writeFile(fixture, `${original.trimEnd()}\n${own}\n${markdown}\n${image}\n
 
 let app: Awaited<ReturnType<typeof launch>> | undefined;
 try {
-  app = await launch({ entry: "app.ts", bun: true, env: { OXICORD_NATIVE_FIXTURE: fixture, OXICORD_NATIVE_SCRIPT: fixture, OXICORD_CONFIG_DIR: dir } });
+  app = await launch({ entry: "app.ts", bun: true, env: { OXICORD_BRIDGE: "host", OXICORD_NATIVE_FIXTURE: fixture, OXICORD_NATIVE_SCRIPT: fixture, OXICORD_CONFIG_DIR: dir } });
     await app.getByText("RUST FIXTURE").waitFor();
     await app.getByTestId("message-501").waitFor();
     await app.getByTestId("settings-open").click();
     await app.getByTestId("settings-dialog").waitFor();
     await app.getByTestId("settings-show-members").click();
-    await app.getByTestId("settings-dialog").count().then(async (count) => {
-      if (count !== 0) throw new Error("settings did not save and close");
-    });
+    let dialogCount = await app.getByTestId("settings-dialog").count();
+    for (let attempt = 0; attempt < 40 && dialogCount !== 0; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      dialogCount = await app.getByTestId("settings-dialog").count();
+    }
+    if (dialogCount !== 0) throw new Error("settings did not save and close");
     await app.getByTestId("settings-open").click();
     await new Promise((resolve) => setTimeout(resolve, 150));
     const reopened = await app.getByTestId("settings-show-members-value").textContent();

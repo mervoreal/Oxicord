@@ -28,6 +28,7 @@
 
   <div class="search">
     <input
+      class="search-input"
       value={query}
       testid="channel-search"
       placeholder="Search"
@@ -136,7 +137,7 @@
     margin-left: 8px;
   }
   .search { padding: 8px 8px 0 8px; flex: none; }
-  .search input { width: 100%; height: 28px; border-radius: 6px; border-width: 1px; border-style: solid; border-color: var(--edge); background-color: var(--rail); color: var(--ink); font-size: 12px; padding-left: 8px; }
+  .search-input { width: 100%; height: 28px; border-radius: 6px; border-width: 1px; border-style: solid; border-color: var(--edge); background-color: var(--rail); color: var(--ink); font-size: 12px; padding-left: 8px; }
   .scroll-wrap {
     display: flex;
     flex-direction: column;
