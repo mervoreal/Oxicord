@@ -11,7 +11,9 @@
 		grow = 1,
 		scroll = true,
 		follow = false,
-		anchorTop = false,
+		anchorTop = 0,
+		onAnchored,
+		anchorRow,
 		virtual = false,
 		estimate = 80,
 		testid = null
@@ -22,7 +24,12 @@
 		grow?: number;
 		scroll?: boolean;
 		follow?: boolean;
-		anchorTop?: boolean;
+		/** Increment to hold the current top row in place while content above it lays out. */
+		anchorTop?: number;
+		/** Called once the held row has been put back after that layout. */
+		onAnchored?: () => void;
+		/** Which direct children can be the held row; headers and dividers above the prepend do not move with it. */
+		anchorRow?: (testid: string | null) => boolean;
 		/** Render a native `<virtual-list>`: each direct child is a row, and only rows near the viewport are built. */
 		virtual?: boolean;
 		/** Height hint for rows the list has not measured yet (virtual only). */
@@ -31,10 +38,15 @@
 	} = $props();
 
 	let column: ShadowNode | null = null;
+	let content: ShadowNode | null = null;
 	let thumb = $state({ top: 0, height: 0 });
 	let drag = $state<{ y: number; offset: number } | null>(null);
 	let strip_hovered = $state(false);
 	let last_total = 0;
+	// The row whose screen position a prepend must not move. Measuring it beats
+	// adding up height deltas: a row at the seam can shrink or grow when the
+	// prepended page changes its grouping, and that change is part of the layout.
+	let anchor: { id: number; y: number; total: number } | null = null;
 	// Told rather than asked: on Windows and Linux reading bounds makes GPUI draw a frame,
 	// so polling them keeps an idle window drawing.
 	let column_height = 0;
@@ -70,16 +82,17 @@
 	function update() {
 		const m = metrics();
 		if (!m) return;
-		if (anchorTop && last_total > 0 && m.total > last_total && m.total > m.viewport) {
-			const next = m.offset - (m.total - last_total) - 34;
-			scroll_y = next;
-			m.native.scrollTo(column!.nativeId!, 0, next);
-			for (const delay of [30, 120, 300, 1000, 2000, 3500, 5000]) {
-				setTimeout(() => {
-					if (column?.nativeId) m.native.scrollTo(column.nativeId, 0, next);
-				}, delay);
+		if (anchor && m.total !== anchor.total) {
+			const next = hold(m);
+			if (next !== null) {
+				place(m, next);
+				last_total = m.total;
+				onAnchored?.();
+				return;
 			}
-			place(m, next);
+		}
+		if (anchor) {
+			place(m, m.offset);
 		} else if (follow && m.total !== last_total && m.total > m.viewport) {
 			const bottom = m.viewport - m.total;
 			scroll_y = bottom;
@@ -96,6 +109,75 @@
 		for (let c = column?.first ?? null; c; c = c.next) if (c.nativeId !== null) n++;
 		return n;
 	}
+
+	// Finds the first child crossing the viewport top and remembers where it sits.
+	// Children are laid out in order, so a binary search costs a handful of bound
+	// reads instead of one per row, and a read is a native frame on Linux.
+	function capture() {
+		anchor = null;
+		const native = get_native();
+		if (!native || !content || !column?.nativeId) return;
+		const column_box = native.getElementBounds(column.nativeId);
+		if (!column_box) return;
+
+		const all: { id: number; testid: string | null }[] = [];
+		for (let c = content.first; c; c = c.next) {
+			if (c.nativeId === null) continue;
+			all.push({ id: c.nativeId, testid: typeof c.attrs.testid === "string" ? c.attrs.testid : null });
+		}
+		const eligible = anchorRow ? all.filter((child) => anchorRow(child.testid)) : all;
+		const kids = (eligible.length > 0 ? eligible : all).map((child) => child.id);
+		if (kids.length === 0) return;
+
+		let lo = 0;
+		let hi = kids.length - 1;
+		let found = kids.length;
+		while (lo <= hi) {
+			const mid = (lo + hi) >> 1;
+			const box = native.getElementBounds(kids[mid]);
+			if (!box) return;
+			if (box.y + box.height > column_box.y) {
+				found = mid;
+				hi = mid - 1;
+			} else {
+				lo = mid + 1;
+			}
+		}
+		if (found === kids.length) return;
+		const box = native.getElementBounds(kids[found]);
+		if (box) anchor = { id: kids[found], y: box.y - column_box.y, total: content_height };
+	}
+
+	// Keeps the captured child at the same screen position however much history
+	// landed above it. The current offset comes from native, because a layout
+	// event can arrive before this side saw the scroll it caused.
+	function hold(m: Metrics): number | null {
+		if (!anchor || !column?.nativeId) return null;
+		const box = m.native.getElementBounds(anchor.id);
+		const edge = m.native.getElementBounds(column.nativeId);
+		if (!box || !edge) {
+			anchor = null;
+			return null;
+		}
+		const offset = m.native.getScrollOffset(column.nativeId)?.[1] ?? m.offset;
+		const next = offset - (box.y - edge.y - anchor.y);
+		if (next === offset) return offset;
+		scroll_y = next;
+		m.native.scrollTo(column.nativeId, 0, next);
+		return next;
+	}
+
+	let seen_anchor = 0;
+
+	$effect(() => {
+		if (anchorTop === 0) {
+			anchor = null;
+			return;
+		}
+		if (anchorTop === seen_anchor) return;
+		seen_anchor = anchorTop;
+		capture();
+	});
 
 	function grab(e: GpuixEvent) {
 		if (e.button !== 0) return;
@@ -215,7 +297,7 @@
 		</div>
 	{:else}
 		<div {@attach (node: ShadowNode) => (column = node)} onlayout={on_column_layout} onscrollchange={on_scroll_change} class="column" class:fixed={!scroll} testId={testid}>
-			<div onlayout={on_content_layout} class="content" class:fixed={!scroll} style="gap: {gap}px; padding: {pad}">
+			<div {@attach (node: ShadowNode) => (content = node)} onlayout={on_content_layout} class="content" class:fixed={!scroll} style="gap: {gap}px; padding: {pad}">
 				{@render children()}
 			</div>
 		</div>

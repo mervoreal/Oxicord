@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import Scroller from "./Scroller.svelte";
   import { formatDate } from "../lib/format.ts";
   import { buildTimeline, historyNotice, historyState } from "../lib/timeline.ts";
@@ -30,23 +31,49 @@
   const introSub = $derived(historyNotice(history, isDm));
   const timeline = $derived(buildTimeline(channel.messages));
   let anchoring = $state(false);
-  let previousLength = $state(0);
+  let anchorRequest = $state(0);
+  let anchorTimer: ReturnType<typeof setTimeout> | null = null;
 
-  $effect(() => {
-    if (anchoring && channel.messages.length > previousLength) {
-      previousLength = channel.messages.length;
-      setTimeout(() => (anchoring = false), 500);
+  // The click starts a hold before the request goes out. The list reports back
+  // only after the page's rows have laid out and the top row is back where it
+  // was; the short grace period then catches any remaining reflow (wrapped text,
+  // late font metrics) without leaving the hold on for a plain new message.
+  function anchor() {
+    if (anchorTimer !== null) {
+      clearTimeout(anchorTimer);
+      anchorTimer = null;
     }
+    anchoring = true;
+    anchorRequest += 1;
+    onLoadOlder?.();
+  }
+
+  function anchored() {
+    if (!anchoring || anchorTimer !== null) return;
+    anchorTimer = setTimeout(() => {
+      anchorTimer = null;
+      anchoring = false;
+    }, 500);
+  }
+
+  // The intro and day dividers above the seam do not move when an older page is
+  // inserted; holding one of them would let the rows the reader is on jump.
+  function isMessageRow(testid: string | null): boolean {
+    return testid !== null && /^message-\d+$/.test(testid);
+  }
+
+  onDestroy(() => {
+    if (anchorTimer !== null) clearTimeout(anchorTimer);
   });
 </script>
 
 <div class="pane">
   {#if channel.hasMore && onLoadOlder}
-    <button class="older" testid="load-older" onclick={() => { anchoring = true; onLoadOlder?.(); }}>
+    <button class="older" testid="load-older" onclick={anchor}>
       {channel.loading ? "Loading older messages..." : "Load older messages"}
     </button>
   {/if}
-  <Scroller gap={0} pad="0 8px 16px 8px" follow={true} anchorTop={anchoring} testid="message-scroller">
+  <Scroller gap={0} pad="0 8px 16px 8px" follow={true} anchorTop={anchoring ? anchorRequest : 0} anchorRow={isMessageRow} onAnchored={anchored} testid="message-scroller">
     <div class="intro">
       <div class="intro-icon">{isDm ? "@" : "#"}</div>
       <text class="intro-title">{isDm ? channel.name : `Welcome to #${channel.name}`}</text>
