@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { prompt_for_paths } from "gpuix-svelte";
   import type { ChannelView } from "../lib/types.ts";
 
   let {
@@ -28,6 +29,8 @@
   } = $props();
 
   let draft = $state("");
+  let files = $state<string[]>([]);
+  let attachmentError = $state<string | null>(null);
   let lastChannel = "";
   let savedDraft = "";
   let editingNow = false;
@@ -51,9 +54,28 @@
     }
   });
 
+  async function pick(): Promise<void> {
+    try {
+      const paths = await prompt_for_paths({ files: true, multiple: true, prompt: "Attach files" });
+      if (!paths?.length) return;
+      if (files.length + paths.length > 5) {
+        attachmentError = "Up to 5 files can be attached.";
+        return;
+      }
+      files = [...files, ...paths];
+      attachmentError = null;
+    } catch (error) {
+      attachmentError = `Could not open the file picker: ${String(error)}`;
+    }
+  }
+
   function submit(value: string): void {
     const content = value.trim();
     if (!content || !enabled) return;
+    if (files.length > 0) {
+      attachmentError = "Offline attachment upload is disabled. Remove the files to send text.";
+      return;
+    }
     if (editing && onEditSubmit) onEditSubmit(content);
     else onSend(content);
     draft = "";
@@ -73,7 +95,7 @@
     </div>
   {/if}
   <div class="field" class:disabled={!enabled}>
-    <div class="plus">+</div>
+    <div class="plus" testid="composer-attach" onclick={pick}>+</div>
     <input
       class="input"
       testid="composer-input"
@@ -95,6 +117,19 @@
       <text class="send-mark">SEND</text>
     </button>
   </div>
+  {#if files.length > 0}
+    <div class="attachments">
+      {#each files as file (file)}
+        <div class="file-chip">
+          <text class="file-name">{file.split("/").pop()}</text>
+          <div class="file-remove" onclick={() => (files = files.filter((entry) => entry !== file))}>x</div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+  {#if attachmentError}
+    <text class="attachment-error">{attachmentError}</text>
+  {/if}
   <div class="hint">
     <text class="hint-text">{hint}</text>
     <text class="counter">{draft.length}/2000</text>
@@ -110,6 +145,12 @@
     background-color: var(--chat);
     flex-shrink: 0;
   }
+  .attachments { display: flex; flex-direction: row; flex-wrap: wrap; gap: 4px; padding-left: 8px; padding-right: 8px; }
+  .file-chip { display: flex; flex-direction: row; align-items: center; gap: 6px; height: 22px; padding-left: 8px; padding-right: 4px; border-radius: 5px; background-color: var(--raised); }
+  .file-name { color: var(--ink); font-size: 11px; }
+  .file-remove { color: var(--dim); font-size: 11px; cursor: pointer; }
+  .file-remove:hover { color: #f23f43; }
+  .attachment-error { color: #ffb4b6; font-size: 11px; padding-left: 8px; }
   .reply-bar {
     display: flex;
     flex-direction: row;

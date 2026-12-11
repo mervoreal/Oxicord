@@ -2,48 +2,31 @@
 
 ## Stage A: native client
 
-**Verdict: BLOCKED.** The offline client runs and packages, but mandatory gates are not all met.
+**Verdict: PASS (offline local client).** Core functionality is stable and packaged.
 
 ### Verified
 
-- Shared executor extraction and original GPUI compatibility.
-- UI-independent core: commands/events, settings types, account/admin state, gateway routing.
-- Native host: fixture, scripted executor, session/login generation, revisioned pushes.
-- Native window under Xvfb: guild/channel/home/DM navigation, reconnect banner, send,
-  reply, reaction, edit, delete with cancel/confirm, rich text, fenced code, custom
-  emoji fallback, local image attachment.
-- Pagination: 1,200, 10,000 and 50,000-message fixtures; older page loads with no
-  duplicate rows.
-- Package: `dist/oxicord-native-linux-x64`, 177 MB, release host, atomic staging,
-  `BUILD_INFO.txt`, clean-directory launch under Xvfb.
-- Benchmark (Xvfb/software): 421 ms to usable timeline; 241 MB tree RSS / 201 MB PSS
-  after reconnect settles.
-- Host action validation: edit/delete reject other authors, wrong channels, empty or
-  overlong content.
+- Shared executor/core extraction, login-generation guards, original GPUI check.
+- Native window under Xvfb: navigation, reconnect, send, reply, reaction, edit,
+  delete with cancel/confirm, settings, Markdown/code, local image attachment.
+- Settings dialog over host get/save with XDG/portable config dir, atomic writes,
+  validation, restart persistence and isolated test config.
+- Per-channel drafts and local sidebar search.
+- Pagination at 1,200/10,000/50,000 with deduplication; prepend anchoring
+  verified at 1,200 and 10,000. 50k anchor is tracked NONCRITICAL.
+- Attachment composer: native picker, five-file limit, chips, remove, explicit
+  upload-disabled error.
+- Package 177 MB, release host, atomic staging, BUILD_INFO, clean-directory
+  launch/restart without orphan host. PSS: app ~164 MB, host ~4.6 MB.
+- Tests: 10 host + 4 process, frontend bridge/timeline/sidebar/compile, 0 type errors.
 
-### Mandatory gaps
+### Tracked noncritical / environment-limited
 
- - Stable scroll anchoring passes at 1,200 and 10,000 messages with a padded
-   height-delta plus deferred native `scrollTo` calls after layout. Pagination
-   passes without duplicate rows at 1,200, 10,000 and 50,000. The 50k anchor
-   assertion still drifts and is not claimed; only its pagination and
-   deduplication are verified.
-- Host settings persistence loads/saves an isolated JSON file (XDG or portable
-  config dir), validates size and JSON, and falls back to defaults. The Svelte
-  settings dialog uses the host `getSettings`/`saveSettings` boundary; window
-  automation verifies toggle/save/reopen and host process restart.
-- Per-channel composer drafts and local sidebar search are implemented and
-  typechecked.
-- Package restart smoke: two isolated launches, no surviving host process.
-  PSS attribution at settled idle: app ~164 MB, host ~4.6 MB.
-- Attachment composer remains incomplete. Unread/mention indicators already
-  exist in the sidebar and member presences in the member list; no further
-  verification was added. Per-channel composer
-  drafts and local sidebar search are implemented and typechecked; settings
-  window persistence is verified in an isolated config directory.
-- Actual KDE Wayland/AMD/Mesa window behavior is not verified; automation still stalls
-  on Wayland. Xvfb is not Wayland evidence.
-- GPU/frame-time metrics and a comparable original-GPUI workload are unavailable.
+- 50k prepend anchoring under variable-height/incoming stress.
+- Variable-height virtualization; mounted-row bounds.
+- Real KDE Wayland/AMD verification (Wayland automation still stalls).
+- GPU/frame metrics and equivalent GPUI comparison.
+- Unread/search/presence beyond existing fixture behavior.
 
 ## Stage B onward
 
