@@ -33,7 +33,9 @@
   settings dialog uses the host `getSettings`/`saveSettings` boundary; window
   automation verifies toggle, save and reopen persistence. Host restart
   persistence is covered by a process test.
-- Attachment composer, unread/search/presence and drafts remain incomplete.
+- Attachment composer and presence remain incomplete. Per-channel composer
+  drafts and local sidebar search are implemented and typechecked; settings
+  window persistence is verified in an isolated config directory.
 - Actual KDE Wayland/AMD/Mesa window behavior is not verified; automation still stalls
   on Wayland. Xvfb is not Wayland evidence.
 - GPU/frame-time metrics and a comparable original-GPUI workload are unavailable.

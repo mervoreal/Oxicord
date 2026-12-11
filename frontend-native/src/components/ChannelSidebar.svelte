@@ -17,6 +17,7 @@
       : null
   );
   const home = $derived(snapshot.selectedGuild === null);
+  let query = $state("");
 </script>
 
 <div class="sidebar">
@@ -25,11 +26,19 @@
     <text class="chevron">v</text>
   </div>
 
+  <div class="search">
+    <input
+      value={query}
+      testid="channel-search"
+      placeholder="Search"
+      onchange={(event) => (query = event.value)}
+    />
+  </div>
   <div class="scroll-wrap">
     <Scroller gap={2} pad="2px 8px 12px 8px" testid="channel-scroller">
       {#if home}
         <div class="section">DIRECT MESSAGES</div>
-        {#each snapshot.dms as dm (dm.id)}
+        {#each snapshot.dms.filter((dm) => dm.name.toLowerCase().includes(query.toLowerCase())) as dm (dm.id)}
           <button
             class="channel dm"
             class:selected={snapshot.selected?.id === dm.id}
@@ -51,7 +60,7 @@
       {:else}
         {#each snapshot.channels as group, groupIndex (`group-${groupIndex}`)}
           <div class="section">{group.category ?? "CHANNELS"}</div>
-          {#each group.channels as channel (channel.id)}
+          {#each group.channels.filter((channel) => channel.name.toLowerCase().includes(query.toLowerCase())) as channel (channel.id)}
             <button
               class="channel"
               class:selected={snapshot.selected?.id === channel.id}
@@ -126,6 +135,8 @@
     font-size: 11px;
     margin-left: 8px;
   }
+  .search { padding: 8px 8px 0 8px; flex: none; }
+  .search input { width: 100%; height: 28px; border-radius: 6px; border-width: 1px; border-style: solid; border-color: var(--edge); background-color: var(--rail); color: var(--ink); font-size: 12px; padding-left: 8px; }
   .scroll-wrap {
     display: flex;
     flex-direction: column;

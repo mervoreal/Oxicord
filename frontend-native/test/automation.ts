@@ -18,13 +18,11 @@ await writeFile(fixture, `${original.trimEnd()}\n${own}\n${markdown}\n${image}\n
 
 let app: Awaited<ReturnType<typeof launch>> | undefined;
 try {
-  app = await launch({ entry: "app.ts", bun: true, env: { OXICORD_NATIVE_FIXTURE: fixture, OXICORD_NATIVE_SCRIPT: fixture } });
+  app = await launch({ entry: "app.ts", bun: true, env: { OXICORD_NATIVE_FIXTURE: fixture, OXICORD_NATIVE_SCRIPT: fixture, OXICORD_CONFIG_DIR: dir } });
     await app.getByText("RUST FIXTURE").waitFor();
     await app.getByTestId("message-501").waitFor();
-    console.log("settings open click");
     await app.getByTestId("settings-open").click();
     await app.getByTestId("settings-dialog").waitFor();
-    console.log("settings dialog shown");
     await app.getByTestId("settings-show-members").click();
     await app.getByTestId("settings-dialog").count().then(async (count) => {
       if (count !== 0) throw new Error("settings did not save and close");

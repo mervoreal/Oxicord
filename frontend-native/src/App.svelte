@@ -19,6 +19,7 @@
   let replyTo = $state<MessageView | null>(null);
   let editing = $state<MessageView | null>(null);
   let showSettings = $state(false);
+  const drafts = new Map<string, string>();
   let showMembers = $state(true);
   const defaultSettings: SettingsView = {
     showMembers: true,
@@ -171,6 +172,8 @@
             {editing}
             onCancelEdit={() => (editing = null)}
             onEditSubmit={submitEdit}
+            draftValue={drafts.get(channel.id) ?? ""}
+            onDraft={(value) => drafts.set(channel.id, value)}
           />
         {/if}
       {:else}

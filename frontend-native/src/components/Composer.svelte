@@ -10,7 +10,9 @@
     onCancelReply,
     editing = null,
     onCancelEdit,
-    onEditSubmit
+    onEditSubmit,
+    draftValue = "",
+    onDraft
   }: {
     channel: ChannelView;
     onSend: (content: string) => void;
@@ -21,12 +23,22 @@
     editing?: { content: string } | null;
     onCancelEdit?: () => void;
     onEditSubmit?: (content: string) => void;
+    draftValue?: string;
+    onDraft?: (value: string) => void;
   } = $props();
 
   let draft = $state("");
+  let lastChannel = "";
   let savedDraft = "";
   let editingNow = false;
   const enabled = $derived(channel.canSend && !readOnly);
+
+  $effect(() => {
+    if (channel.id !== lastChannel) {
+      lastChannel = channel.id;
+      draft = draftValue;
+    }
+  });
 
   $effect(() => {
     if (editing && !editingNow) {
@@ -68,7 +80,7 @@
       value={draft}
       readonly={!enabled}
       placeholder={enabled ? `Message ${channel.guildId === null ? "@" : "#"}${channel.name}` : readOnly ? "Read-only Rust fixture bridge" : "You cannot send messages here"}
-      onchange={(event) => (draft = event.value)}
+      onchange={(event) => { draft = event.value; onDraft?.(event.value); }}
       onsubmit={(event) => submit(event.value)}
     />
     <button
