@@ -10,11 +10,12 @@ import { join } from "node:path";
 const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "oxicord-window-"));
 const fixture = join(dir, "timeline.jsonl");
 const original = await readFile("../crates/oxicord-native-bridge/examples/demo.jsonl", "utf8");
-await writeFile(fixture, original);
+const own = JSON.stringify({ event: "MESSAGE_CREATE", data: { id: "604", channel_id: "11", guild_id: "100", author: { id: "1", username: "you", global_name: "You" }, content: "my fixture message", timestamp: "2026-12-09T12:04:00+00:00" } });
+await writeFile(fixture, `${original.trimEnd()}\n${own}\n`);
 
 let app: Awaited<ReturnType<typeof launch>> | undefined;
 try {
-  app = await launch({ entry: "app.ts", bun: true, env: { OXICORD_NATIVE_FIXTURE: fixture } });
+  app = await launch({ entry: "app.ts", bun: true, env: { OXICORD_NATIVE_FIXTURE: fixture, OXICORD_NATIVE_SCRIPT: fixture } });
   await app.getByText("RUST FIXTURE").waitFor();
   await app.getByTestId("message-501").waitFor();
 
@@ -46,9 +47,25 @@ try {
     await app.getByTestId("react-501").click();
     await app.getByText("👍").waitFor();
 
+    await app.getByTestId("message-scroller").wheel(0, 500);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    await app.getByTestId("edit-604").click();
+    await app.getByTestId("editing-bar").waitFor();
+    await app.getByTestId("composer-input").fill("fixture message edited");
+    await app.getByTestId("composer-send").click();
+    const editedText = await app.getByTestId("message-604").textContent();
+    if (!editedText.includes("fixture message edited")) {
+      throw new Error(`edit did not apply: ${editedText}`);
+    }
+
+    await app.getByTestId("delete-604").click();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    if ((await app.getByTestId("message-604").count()) !== 0) {
+      throw new Error("deleted message is still visible");
+    }
   }
 
-  console.log("live window automation passed: guild, channel, home, DM, send, reply, reaction");
+  console.log("live window automation passed: guild, channel, home, DM, send, reply, reaction, edit, delete");
 } finally {
   await app?.close();
   await rm(dir, { recursive: true, force: true });
