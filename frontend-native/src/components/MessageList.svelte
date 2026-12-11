@@ -11,7 +11,8 @@
     onReply,
     onEdit,
     onDelete,
-    onReact
+    onReact,
+    onLoadOlder
   }: {
     channel: ChannelView;
     meId?: string | null;
@@ -19,6 +20,7 @@
     onEdit?: (message: MessageRowMessage) => void;
     onDelete?: (message: MessageRowMessage) => void;
     onReact?: (message: MessageRowMessage) => void;
+    onLoadOlder?: () => void;
   } = $props();
 
   const isDm = $derived(channel.guildId === null);
@@ -28,6 +30,11 @@
 </script>
 
 <div class="pane">
+  {#if channel.hasMore && onLoadOlder}
+    <button class="older" testid="load-older" onclick={() => onLoadOlder?.()}>
+      {channel.loading ? "Loading older messages..." : "Load older messages"}
+    </button>
+  {/if}
   <Scroller gap={0} pad="0 8px 16px 8px" follow={true} testid="message-scroller">
     <div class="intro">
       <div class="intro-icon">{isDm ? "@" : "#"}</div>
@@ -82,6 +89,23 @@
     min-height: 0;
     min-width: 0;
     background-color: var(--chat);
+  }
+  .older {
+    align-self: center;
+    margin: 8px;
+    padding-left: 10px;
+    padding-right: 10px;
+    height: 28px;
+    border-width: 1px;
+    border-radius: 6px;
+    border-color: var(--edge);
+    background-color: var(--raised);
+    color: var(--ink);
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .older:hover {
+    background-color: var(--selected);
   }
   .intro {
     display: flex;

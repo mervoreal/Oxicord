@@ -59,6 +59,9 @@ PATH="$HOME/.bun/bin:$PATH" OXICORD_BRIDGE=host bun run test:window
 - No live Discord session was authorized or attempted.
 - Linux headless rendering is unavailable in the published gpuix-svelte addon;
   native-window automation is used instead.
+- Pagination: scripted host pages 50 older messages at a time; native window
+  checks passed at 1,200, 10,000 and 50,000 fixture messages, with no duplicate
+  rows after prepending. Stable scroll anchoring is not yet automated.
 - Package: `dist/oxicord-native-linux-x64` (177 MB) contains the Bun app, a
   23 MB release host, the fixture and `run-oxcord.sh`. It mounted outside the
   repository under Xvfb. Bench: 419 ms to mount, 223 MB tree RSS / 137 MB

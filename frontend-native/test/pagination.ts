@@ -1,0 +1,38 @@
+import { launch } from "gpuix-svelte/automation";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "oxicord-pagination-"));
+const fixture = join(dir, "stress.jsonl");
+const demo = await readFile("../crates/oxicord-native-bridge/examples/demo.jsonl", "utf8");
+const ready = demo.split("\n").find((line) => line.includes('"READY"'))!;
+const count = Number(process.env.OXICORD_STRESS_COUNT ?? 1200);
+const messages = Array.from({ length: count }, (_, index) => ({
+  id: String(1000 + index), channel_id: "11", guild_id: "100",
+  author: { id: "2", username: "ada", global_name: "Ada" },
+  content: `stress message ${1000 + index}`,
+  timestamp: new Date(Date.UTC(2026, 11, 10, 12, 0, index)).toISOString()
+}));
+await writeFile(fixture, `${ready}\n${JSON.stringify({ event: "HISTORY", data: { channelId: "11", messages } })}\n`);
+
+const app = await launch({
+  entry: "app.ts", bun: true,
+  env: { OXICORD_BRIDGE: "host", OXICORD_NATIVE_SCRIPT: fixture, OXICORD_NATIVE_FIXTURE: fixture }
+});
+try {
+  const newest = String(1000 + count - 50);
+  const older = String(1000 + count - 100);
+  await app.getByTestId(`message-${newest}`).waitFor();
+  await app.getByTestId("load-older").waitFor();
+  await app.getByTestId("load-older").click();
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  await app.getByTestId("message-scroller").wheel(0, -600);
+  await app.getByTestId(`message-${older}`).waitFor();
+  const duplicate = await app.getByTestId(`message-${newest}`).count();
+  if (duplicate !== 1) throw new Error(`duplicate rows: ${duplicate}`);
+  console.log(`pagination passed: ${count} messages, older page loaded, no duplicate`);
+} finally {
+  await app.close();
+  await rm(dir, { recursive: true, force: true });
+}

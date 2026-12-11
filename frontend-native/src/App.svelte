@@ -108,6 +108,9 @@
               onEdit={edit}
               onDelete={remove}
               onReact={react}
+              onLoadOlder={() => {
+                if (channel) bridge.loadOlder(channel.id);
+              }}
             />
             {#if wide.current && snapshot.members.length > 0}
               <MemberList members={snapshot.members} />

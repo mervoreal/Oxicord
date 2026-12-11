@@ -121,10 +121,13 @@ impl Script {
                             let _ = events.try_send(Event::LoggedOut);
                         }
                         Command::LoadHistory { channel, before } => {
-                            let mut messages = self.history.get(&channel).cloned().unwrap_or_default();
-                            if before.is_some() {
-                                messages.clear();
-                            }
+                            let mut all = self.history.get(&channel).cloned().unwrap_or_default();
+                            all.sort_by_key(|message| message.id);
+                            let end = before
+                                .and_then(|before| all.iter().position(|message| message.id >= before))
+                                .unwrap_or(all.len());
+                            let start = end.saturating_sub(50);
+                            let messages = all[start..end].to_vec();
                             let _ = events.try_send(Event::History {
                                 channel,
                                 result: Ok(messages),
