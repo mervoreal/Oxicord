@@ -37,7 +37,8 @@ actions, no destructive Git operations.
 - The Svelte UI in `OXICORD_NATIVE_SCRIPT` mode passed the isolated Xvfb
   window check through that transport: guild/channel/home/DM navigation,
   incoming fixture message, reconnect banner appearance/clear, send, reply,
-  reaction, edit, delete, and safe bold/italic/code text runs.
+  reaction, edit, delete with cancel/confirm, safe rich text, fenced code and
+  a local image attachment.
 - Native-window automation runs on an isolated Xvfb display (`Xvfb :99`).
   The host fixture window passed guild/channel/home/DM navigation, send,
   reply and reaction. Edit/delete actions are backend-tested but not yet

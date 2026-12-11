@@ -39,10 +39,14 @@
   });
 
   function selectGuild(guildId: string | null): void {
+    editing = null;
+    replyTo = null;
     bridge.selectGuild(guildId);
   }
 
   function selectChannel(channelId: string): void {
+    editing = null;
+    replyTo = null;
     bridge.selectChannel(channelId);
   }
 
@@ -57,6 +61,7 @@
   }
 
   function edit(message: MessageView): void {
+    replyTo = null;
     editing = message;
   }
 
@@ -111,6 +116,7 @@
               onLoadOlder={() => {
                 if (channel) bridge.loadOlder(channel.id);
               }}
+              canSend={channel.canSend}
             />
             {#if wide.current && snapshot.members.length > 0}
               <MemberList members={snapshot.members} />

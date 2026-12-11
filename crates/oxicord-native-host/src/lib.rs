@@ -260,15 +260,24 @@ impl Host {
                 if !self.is_live() {
                     return self.fail(id, "offline", "Editing needs a live session.");
                 }
-                let Some(channel) = self.selected else {
+                let Some(channel) = self.channel_for(request.channel_id.as_deref()) else {
                     return self.fail(id, "noChannel", "No channel is open.");
                 };
                 let Some(message) = parse_id(request.message_id.as_deref()) else {
                     return self.fail(id, "invalidRequest", "editMessage needs a messageId.");
                 };
+                if !self.own_message(channel, message) {
+                    return self.fail(id, "forbidden", "You can only edit your own messages in this channel.");
+                }
                 let Some(content) = request.content else {
                     return self.fail(id, "missingField", "editMessage needs content.");
                 };
+                if content.trim().is_empty() {
+                    return self.fail(id, "emptyMessage", "The message is empty.");
+                }
+                if content.encode_utf16().count() > 2000 {
+                    return self.fail(id, "messageTooLong", "Discord messages are limited to 2000 characters.");
+                }
                 if self.live_enabled {
                     let _ = self.commands.try_send(Command::EditMessage { channel, message, content });
                 } else if let Some(open) = self.store.channel(channel) {
@@ -290,12 +299,15 @@ impl Host {
                 if !self.is_live() {
                     return self.fail(id, "offline", "Deletion needs a live session.");
                 }
-                let Some(channel) = self.selected else {
+                let Some(channel) = self.channel_for(request.channel_id.as_deref()) else {
                     return self.fail(id, "noChannel", "No channel is open.");
                 };
                 let Some(message) = parse_id(request.message_id.as_deref()) else {
                     return self.fail(id, "invalidRequest", "deleteMessage needs a messageId.");
                 };
+                if !self.own_message(channel, message) {
+                    return self.fail(id, "forbidden", "You can only delete your own messages in this channel.");
+                }
                 if self.live_enabled {
                     let _ = self.commands.try_send(Command::DeleteMessage { channel, message });
                 } else {
@@ -313,12 +325,15 @@ impl Host {
                 if !self.is_live() {
                     return self.fail(id, "offline", "Reactions need a live session.");
                 }
-                let Some(channel) = self.selected else {
+                let Some(channel) = self.channel_for(request.channel_id.as_deref()) else {
                     return self.fail(id, "noChannel", "No channel is open.");
                 };
                 let Some(message) = parse_id(request.message_id.as_deref()) else {
                     return self.fail(id, "invalidRequest", "react needs a messageId.");
                 };
+                if self.store.timeline(channel).and_then(|timeline| timeline.get(message)).is_none() {
+                    return self.fail(id, "unknownMessage", "That message is not in this channel.");
+                }
                 let Some(name) = request.emoji else {
                     return self.fail(id, "missingField", "react needs an emoji.");
                 };
@@ -428,6 +443,21 @@ impl Host {
             "message_reference": reference,
         });
         serde_json::from_value(value).ok()
+    }
+
+    fn channel_for(&self, requested: Option<&str>) -> Option<Snowflake> {
+        requested
+            .and_then(|value| value.parse().ok())
+            .or(self.selected)
+    }
+
+    /// The message must exist in the requested channel and belong to us.
+    fn own_message(&self, channel: Snowflake, message: Snowflake) -> bool {
+        let Some(me) = self.store.me() else { return false };
+        self.store
+            .timeline(channel)
+            .and_then(|timeline| timeline.get(message))
+            .is_some_and(|message| message.author.id == me.id)
     }
 
     fn request_history(&mut self, channel: Snowflake, before: Option<Snowflake>) {
@@ -753,7 +783,7 @@ mod tests {
             .load_fixture_str(concat!(
                 r#"{"event":"READY","data":{"user":{"id":"1","username":"me"},"session_id":"s","guilds":[{"id":"100","properties":{"name":"G","owner_id":"1"},"roles":[{"id":"100","name":"@everyone","permissions":"3072"}],"channels":[{"id":"11","type":0,"name":"general"}]}]}}"#,
                 "\n",
-                r#"{"event":"HISTORY","data":{"channelId":"11","messages":[{"id":"501","channel_id":"11","guild_id":"100","author":{"id":"2","username":"ada"},"content":"before","timestamp":"2026-12-09T12:00:00+00:00"}]}}"#
+                r#"{"event":"HISTORY","data":{"channelId":"11","messages":[{"id":"501","channel_id":"11","guild_id":"100","author":{"id":"2","username":"ada"},"content":"before","timestamp":"2026-12-09T12:00:00+00:00"},{"id":"604","channel_id":"11","guild_id":"100","author":{"id":"1","username":"me"},"content":"mine","timestamp":"2026-12-09T12:01:00+00:00"}]}}"#
             ))
             .unwrap();
         let (tx, _commands) = async_channel::unbounded();
@@ -765,10 +795,20 @@ mod tests {
         let edit = host.handle(Request {
             id: Some(30), command: "editMessage".into(), guild_id: None, channel_id: None,
             token: None, content: Some("after".into()), reply_to: None,
-            message_id: Some("501".into()), emoji: None,
+            message_id: Some("604".into()), emoji: None,
         });
         assert!(edit.ok);
-        assert_eq!(host.snapshot().selected.unwrap().messages[0].content, "after");
+        let snapshot = host.snapshot();
+        let edited = snapshot.selected.unwrap().messages.iter().find(|message| message.id.0 == 604).unwrap().content.clone();
+        assert_eq!(edited, "after");
+
+        let forbidden = host.handle(Request {
+            id: Some(33), command: "editMessage".into(), guild_id: None, channel_id: None,
+            token: None, content: Some("not mine".into()), reply_to: None,
+            message_id: Some("501".into()), emoji: None,
+        });
+        assert!(!forbidden.ok);
+        assert_eq!(forbidden.error.unwrap().code, "forbidden");
 
         let react = host.handle(Request {
             id: Some(31), command: "react".into(), guild_id: None, channel_id: None,
@@ -776,15 +816,20 @@ mod tests {
             message_id: Some("501".into()), emoji: Some("ok".into()),
         });
         assert!(react.ok);
-        assert_eq!(host.snapshot().selected.unwrap().messages[0].reactions[0].emoji, "ok");
+        let snapshot = host.snapshot();
+        let reaction = snapshot.selected.unwrap().messages.iter().find(|message| message.id.0 == 501).unwrap().reactions[0].emoji.clone();
+        assert_eq!(reaction, "ok");
 
         let delete = host.handle(Request {
             id: Some(32), command: "deleteMessage".into(), guild_id: None, channel_id: None,
             token: None, content: None, reply_to: None,
-            message_id: Some("501".into()), emoji: None,
+            message_id: Some("604".into()), emoji: None,
         });
         assert!(delete.ok);
-        assert!(host.snapshot().selected.unwrap().messages.is_empty());
+        let snapshot = host.snapshot();
+        let remaining = snapshot.selected.unwrap().messages;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id.0, 501);
     }
 
     #[test]

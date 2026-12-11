@@ -1,15 +1,21 @@
 <script lang="ts">
-  import { parseMarkdown } from "../lib/rich.ts";
+  import { parseBlocks, parseMarkdown } from "../lib/rich.ts";
 
   let { text }: { text: string } = $props();
-  const segments = $derived(parseMarkdown(text));
+  const blocks = $derived(parseBlocks(text));
 </script>
 
-<div class="rich">
-  {#each segments as segment}
-    <text class={segment.kind}>{segment.text}</text>
-  {/each}
-</div>
+{#each blocks as block}
+  {#if block.kind === "code"}
+    <text class="code-block">{block.text}</text>
+  {:else}
+    <div class="rich">
+      {#each parseMarkdown(block.text) as segment}
+        <text class={segment.kind}>{segment.text}</text>
+      {/each}
+    </div>
+  {/if}
+{/each}
 
 <style>
   .rich {
@@ -39,5 +45,14 @@
   }
   .link {
     color: #00a8fc;
+  }
+  .code-block {
+    margin-top: 4px;
+    margin-bottom: 4px;
+    padding: 6px 8px;
+    background-color: var(--raised);
+    color: var(--ink);
+    font-family: monospace;
+    font-size: 12px;
   }
 </style>

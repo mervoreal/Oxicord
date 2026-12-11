@@ -12,7 +12,8 @@
     onEdit,
     onDelete,
     onReact,
-    onLoadOlder
+    onLoadOlder,
+    canSend = true
   }: {
     channel: ChannelView;
     meId?: string | null;
@@ -21,6 +22,7 @@
     onDelete?: (message: MessageRowMessage) => void;
     onReact?: (message: MessageRowMessage) => void;
     onLoadOlder?: () => void;
+    canSend?: boolean;
   } = $props();
 
   const isDm = $derived(channel.guildId === null);
@@ -58,6 +60,7 @@
           {onEdit}
           {onDelete}
           {onReact}
+          {canSend}
         />
       {/if}
     {/each}

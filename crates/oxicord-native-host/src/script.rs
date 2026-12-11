@@ -134,12 +134,18 @@ impl Script {
                                 requested: 50,
                             });
                         }
-                        Command::SendMessage { channel, guild: command_guild, content, .. } => {
+                        Command::SendMessage { channel, guild: command_guild, content, reply_to, .. } => {
                             if let Some(user) = self.user.clone() {
+                                let guild_id = command_guild.or(guild);
                                 let value = json!({
                                     "id": Snowflake::nonce().to_string(),
                                     "channel_id": channel.to_string(),
-                                    "guild_id": command_guild.or(guild).map(|guild| guild.to_string()),
+                                    "guild_id": guild_id.map(|guild| guild.to_string()),
+                                    "message_reference": reply_to.map(|id| json!({
+                                        "message_id": id.to_string(),
+                                        "channel_id": channel.to_string(),
+                                        "guild_id": guild_id.map(|guild| guild.to_string()),
+                                    })),
                                     "author": {
                                         "id": user.id.to_string(),
                                         "username": user.username,

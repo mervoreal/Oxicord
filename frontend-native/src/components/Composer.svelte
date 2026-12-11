@@ -24,10 +24,19 @@
   } = $props();
 
   let draft = $state("");
+  let savedDraft = "";
+  let editingNow = false;
   const enabled = $derived(channel.canSend && !readOnly);
 
   $effect(() => {
-    if (editing) draft = editing.content;
+    if (editing && !editingNow) {
+      savedDraft = draft;
+      draft = editing.content;
+      editingNow = true;
+    } else if (!editing && editingNow) {
+      draft = savedDraft;
+      editingNow = false;
+    }
   });
 
   function submit(value: string): void {

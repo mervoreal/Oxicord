@@ -10,10 +10,11 @@ import { join } from "node:path";
 const dir = await mkdtemp(join(process.env.TMPDIR ?? tmpdir(), "oxicord-window-"));
 const fixture = join(dir, "timeline.jsonl");
 const original = await readFile("../crates/oxicord-native-bridge/examples/demo.jsonl", "utf8");
+const code = JSON.stringify({ event: "MESSAGE_CREATE", data: { id: "607", channel_id: "11", guild_id: "100", author: { id: "2", username: "ada", global_name: "Ada" }, content: "```js\nconst x = 1;\n```\n<:party:123>", timestamp: "2026-12-09T12:07:00+00:00" } });
 const image = JSON.stringify({ event: "MESSAGE_CREATE", data: { id: "606", channel_id: "11", guild_id: "100", author: { id: "2", username: "ada", global_name: "Ada" }, content: "", timestamp: "2026-12-09T12:06:00+00:00", attachments: [{ id: "900", filename: "dot.png", size: 68, url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", content_type: "image/png", width: 1, height: 1 }] } });
 const markdown = JSON.stringify({ event: "MESSAGE_CREATE", data: { id: "605", channel_id: "11", guild_id: "100", author: { id: "2", username: "ada", global_name: "Ada" }, content: "**bold** and *italic* and `code`", timestamp: "2026-12-09T12:05:00+00:00" } });
 const own = JSON.stringify({ event: "MESSAGE_CREATE", data: { id: "604", channel_id: "11", guild_id: "100", author: { id: "1", username: "you", global_name: "You" }, content: "my fixture message", timestamp: "2026-12-09T12:04:00+00:00" } });
-await writeFile(fixture, `${original.trimEnd()}\n${own}\n${markdown}\n${image}\n`);
+await writeFile(fixture, `${original.trimEnd()}\n${own}\n${markdown}\n${image}\n${code}\n`);
 
 let app: Awaited<ReturnType<typeof launch>> | undefined;
 try {
@@ -74,15 +75,27 @@ try {
     await app.getByTestId("message-scroller").wheel(0, 500);
     await new Promise((resolve) => setTimeout(resolve, 150));
     await app.getByTestId("attachment-900").waitFor();
+    await app.getByTestId("message-scroller").wheel(0, 400);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const codeText = await app.getByTestId("message-607").textContent();
+    if (!codeText.includes("const x") || !codeText.includes(":party:")) {
+      throw new Error(`code/custom emoji text missing: ${codeText}`);
+    }
 
     await app.getByTestId("delete-604").click();
+    await app.getByTestId("delete-cancel-604").click();
+    if ((await app.getByTestId("message-604").count()) !== 1) {
+      throw new Error("delete cancel removed the message");
+    }
+    await app.getByTestId("delete-604").click();
+    await app.getByTestId("delete-confirm-604").click();
     await new Promise((resolve) => setTimeout(resolve, 250));
     if ((await app.getByTestId("message-604").count()) !== 0) {
       throw new Error("deleted message is still visible");
     }
   }
 
-  console.log("live window automation passed: guild, channel, home, DM, reconnect, send, reply, reaction, edit, delete, markdown, image attachment");
+  console.log("live window automation passed: guild, channel, home, DM, reconnect, send, reply, reaction, edit, delete, markdown, image attachment, code block");
 } finally {
   await app?.close();
   await rm(dir, { recursive: true, force: true });

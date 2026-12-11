@@ -10,7 +10,8 @@
     onReply,
     onEdit,
     onDelete,
-    onReact
+    onReact,
+    canSend = true
   }: {
     message: MessageView;
     grouped?: boolean;
@@ -19,7 +20,10 @@
     onEdit?: (message: MessageView) => void;
     onDelete?: (message: MessageView) => void;
     onReact?: (message: MessageView) => void;
+    canSend?: boolean;
   } = $props();
+
+  let confirmingDelete = $state(false);
 
   const AVATAR_COLORS = ["#5865f2", "#eb459e", "#23a55a", "#f0b232", "#f23f43", "#2ac3de"];
 
@@ -60,6 +64,19 @@
             <div class="bot">BOT</div>
           {/if}
           <text class="time">{formatTime(message.timestamp)}</text>
+          {#if message.pinned}
+            <div class="pinned">PINNED</div>
+          {/if}
+        </div>
+      {/if}
+
+      <RichText text={message.content} />
+      {#if message.edited}
+        <text class="edited">(edited)</text>
+      {/if}
+
+      {#if canSend && (onReply || onReact || onEdit || onDelete)}
+        <div class="actions">
           {#if onReply}
             <button class="reply-action" testid={`reply-${message.id}`} onclick={() => onReply?.(message)}>Reply</button>
           {/if}
@@ -70,17 +87,14 @@
             <button class="reply-action" testid={`edit-${message.id}`} onclick={() => onEdit?.(message)}>Edit</button>
           {/if}
           {#if meId === message.author.id && onDelete}
-            <button class="reply-action" testid={`delete-${message.id}`} onclick={() => onDelete?.(message)}>Delete</button>
-          {/if}
-          {#if message.pinned}
-            <div class="pinned">PINNED</div>
+            {#if confirmingDelete}
+              <button class="reply-action" testid={`delete-cancel-${message.id}`} onclick={() => (confirmingDelete = false)}>Cancel</button>
+              <button class="reply-action danger" testid={`delete-confirm-${message.id}`} onclick={() => { confirmingDelete = false; onDelete?.(message); }}>Confirm delete</button>
+            {:else}
+              <button class="reply-action" testid={`delete-${message.id}`} onclick={() => (confirmingDelete = true)}>Delete</button>
+            {/if}
           {/if}
         </div>
-      {/if}
-
-      <RichText text={message.content} />
-      {#if message.edited}
-        <text class="edited">(edited)</text>
       {/if}
 
       {#each message.attachments as attachment (attachment.id)}
@@ -204,6 +218,16 @@
   .time {
     color: var(--muted);
     font-size: 11px;
+  }
+  .actions {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 2px;
+  }
+  .danger {
+    color: #f23f43;
   }
   .reply-action {
     padding-left: 4px;
